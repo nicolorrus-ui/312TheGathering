@@ -64,6 +64,15 @@
           }
         },
         {
+          "name": "transientStack",
+          "type": "array",
+          "required": false,
+          "items": {
+            "type": "object",
+            "ref": "RulesStackObject"
+          }
+        },
+        {
           "name": "externalPlayables",
           "type": "array",
           "required": false,

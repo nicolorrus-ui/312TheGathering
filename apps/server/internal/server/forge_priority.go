@@ -6,6 +6,7 @@ package server
 import (
 	"context"
 	"fmt"
+	"slices"
 
 	"hexproof/server/internal/protocol"
 	"hexproof/server/internal/room"
@@ -78,25 +79,27 @@ func (h *Handler) priorityPreferenceFor(roomID string, seat int) (priorityPrefer
 	return prefs, ok
 }
 
-func (h *Handler) shouldDelegatePriorityPass(prefs priorityPreference, known bool, view forge.PromptView, step string, ownTurn bool) bool {
-	if !known || prefs.fullControl || prefs.hold || view.Kind != "chooseAction" || !view.Supported {
+func canDelegatePriority(prefs priorityPreference, known bool, view forge.PromptView) bool {
+	return known && !prefs.fullControl && !prefs.hold && view.Kind == "chooseAction" && view.Supported &&
+		slices.ContainsFunc(view.Options, func(option forge.PromptOption) bool { return option.ResponseID == "$pass" })
+}
+
+func (h *Handler) shouldDelegatePriorityPass(prefs priorityPreference, view forge.PromptView, snapshot forge.GameView) bool {
+	// Native stack order is top first. A triggered ability doesn't go through
+	// the manual cast/activate callback. Use the actual priority player here:
+	// another seat can be making this player's decisions during a controlled turn.
+	if h.config.ClubMode && len(snapshot.Stack) > 0 && snapshot.PriorityPlayerID != "" &&
+		snapshot.Stack[0].ControllerID == snapshot.PriorityPlayerID {
+		return true
+	}
+	if !view.AutoPassEligible || (len(prefs.stops) > 0 && snapshot.Step == "") {
 		return false
 	}
-	if !(h.config.ClubMode && view.AfterOwnStackAction) {
-		prefix := "other:"
-		if ownTurn {
-			prefix = "own:"
-		}
-		if !view.AutoPassEligible || (step != "" && prefs.stops[prefix+step]) {
-			return false
-		}
+	prefix := "other:"
+	if snapshot.ActivePlayerID == fmt.Sprintf("player-%d", view.PlayerIndex) {
+		prefix = "own:"
 	}
-	for _, option := range view.Options {
-		if option.ResponseID == "$pass" {
-			return true
-		}
-	}
-	return false
+	return !prefs.stops[prefix+normalizedRulesStep(snapshot.Step)]
 }
 
 func (h *Handler) hasDelegatedPriority(roomID string) bool {
@@ -113,7 +116,7 @@ func (h *Handler) hasDelegatedPriority(roomID string) bool {
 // advanceRulesPriority runs at an explicit publication boundary while the
 // caller holds opMu, before collecting any snapshots or terminal result.
 // Read-only reconnects and receipt replays preserve the published position.
-func (h *Handler) advanceRulesPriority(r *room.Room, game forgeRoomGame) error {
+func (h *Handler) advanceRulesPriority(r *room.Room, game forgeRoomGame, history *delegatedStackHistory) error {
 	if !h.hasDelegatedPriority(r.ID) {
 		// No seat asked the hub to pass priority. The caller will still
 		// project the authoritative state and next prompt.
@@ -130,14 +133,14 @@ func (h *Handler) advanceRulesPriority(r *room.Room, game forgeRoomGame) error {
 	if err != nil {
 		return err
 	}
-	_, err = h.delegatePriorityPasses(r, game, view)
+	_, err = h.delegatePriorityPasses(r, game, view, history)
 	return err
 }
 
 // delegatePriorityPasses submits engine-eligible passes before the prompt is
 // shown, up to eight in a row. A prompt the hub does not pass is returned for
 // the client, which still applies its own yield and hold rules.
-func (h *Handler) delegatePriorityPasses(r *room.Room, game forgeRoomGame, view *forge.PromptView) (*forge.PromptView, error) {
+func (h *Handler) delegatePriorityPasses(r *room.Room, game forgeRoomGame, view *forge.PromptView, history *delegatedStackHistory) (*forge.PromptView, error) {
 	for range 8 {
 		if view == nil {
 			return nil, nil
@@ -147,21 +150,22 @@ func (h *Handler) delegatePriorityPasses(r *room.Room, game forgeRoomGame, view 
 			return view, nil
 		}
 		prefs, known := h.priorityPreferenceFor(r.ID, seat)
-		if !h.shouldDelegatePriorityPass(prefs, known, *view, "", true) {
+		if !canDelegatePriority(prefs, known, *view) {
 			return view, nil
 		}
-		if len(prefs.stops) > 0 && !(h.config.ClubMode && view.AfterOwnStackAction) {
+		var snapshot forge.GameView
+		if h.config.ClubMode || (view.AutoPassEligible && len(prefs.stops) > 0) {
+			// Priority, stack controllers and the current step are public.
 			ctx, cancel := context.WithTimeout(context.Background(), runtimeTimeout(game.client, forgeSnapshotTimeout))
-			snapshot, err := game.client.SnapshotView(ctx, game.sessionID, view.PlayerIndex)
+			var err error
+			snapshot, err = game.client.SnapshotView(ctx, game.sessionID, -1)
 			cancel()
 			if err != nil {
 				return nil, err
 			}
-			step := normalizedRulesStep(snapshot.Step)
-			ownTurn := snapshot.ActivePlayerID == fmt.Sprintf("player-%d", view.PlayerIndex)
-			if !h.shouldDelegatePriorityPass(prefs, known, *view, step, ownTurn) {
-				return view, nil
-			}
+		}
+		if !h.shouldDelegatePriorityPass(prefs, *view, snapshot) {
+			return view, nil
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), runtimeTimeout(game.client, forgePromptTimeout))
 		raw, err := game.client.Prompt(ctx, game.sessionID, view.PlayerIndex)
@@ -172,6 +176,15 @@ func (h *Handler) delegatePriorityPasses(r *room.Room, game forgeRoomGame, view 
 		response, err := rulesinput.Build(protocol.RulesRespond{PromptID: view.PromptID, ResponseID: "$pass"}, raw, view.PlayerIndex)
 		if err != nil {
 			return nil, err
+		}
+		if err := history.capture(h, r, game, snapshot); err != nil {
+			return nil, err
+		}
+		// The player can enable Hold or set a stop while the runtime is
+		// answering the snapshot and prompt RPCs. Honor the latest setting.
+		prefs, known = h.priorityPreferenceFor(r.ID, seat)
+		if !canDelegatePriority(prefs, known, *view) || !h.shouldDelegatePriorityPass(prefs, *view, snapshot) {
+			return view, nil
 		}
 		if !h.pauseActionClockLocked(r) {
 			return nil, errActionClockFinished

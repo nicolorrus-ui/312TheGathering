@@ -332,6 +332,12 @@ the actual destination after resolution, countering, or a replacement effect.
 Library endpoints identify the pile only. A client joining or reconnecting
 starts at the latest movement and does not replay the backlog.
 
+Club can submit consecutive priority passes before it publishes the next
+decision. The optional `transientStack` field carries stack entries that a
+viewer could see during those passes and that have since left the stack.
+Clients use their instance and source IDs to animate an arrival missed
+between snapshots. Only the current `stack` contains targetable objects.
+
 An authenticated seat's optional `externalPlayables` lists its Forge permissions
 to cast, play a land, or activate an ability from an external zone. Each entry
 joins an identity-visible card in that seat's current zone projection. The `id`

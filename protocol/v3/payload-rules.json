@@ -339,6 +339,7 @@
         {"name": "players", "type": "array", "required": true, "items": {"type": "object", "ref": "RulesPlayerState"}},
         {"name": "zones", "type": "array", "required": true, "items": {"type": "object", "ref": "RulesZoneState"}},
         {"name": "stack", "type": "array", "required": true, "items": {"type": "object", "ref": "RulesStackObject"}},
+        {"name": "transientStack", "type": "array", "required": false, "items": {"type": "object", "ref": "RulesStackObject"}},
         {"name": "externalPlayables", "type": "array", "required": false, "items": {"type": "object", "ref": "RulesExternalPlayable"}},
         {"name": "pendingCast", "type": "object", "required": false, "ref": "RulesPendingCast", "nullable": true},
         {"name": "cardMoves", "type": "array", "required": false, "items": {"type": "object", "ref": "RulesCardMove"}},

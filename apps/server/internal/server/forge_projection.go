@@ -27,6 +27,10 @@ func (h *Handler) forgeGame(roomID string) (forgeRoomGame, bool) {
 }
 
 func (h *Handler) rulesProjections(r *room.Room) (map[string]protocol.Envelope, error) {
+	return h.rulesProjectionsWithStack(r, nil)
+}
+
+func (h *Handler) rulesProjectionsWithStack(r *room.Room, history *delegatedStackHistory) (map[string]protocol.Envelope, error) {
 	game, ok := h.forgeGame(r.ID)
 	if !ok {
 		return nil, errors.New("Forge game session is unavailable")
@@ -107,6 +111,7 @@ func (h *Handler) rulesProjections(r *room.Room) (map[string]protocol.Envelope, 
 			return nil, err
 		}
 		ownerSnapshots[seat] = snapshot
+		snapshot.TransientStack = history.departed(viewer, snapshot)
 		envelope, err := protocol.NewEnvelope(protocol.TypeRulesSnapshot, snapshot)
 		if err != nil {
 			return nil, err
@@ -133,6 +138,7 @@ func (h *Handler) rulesProjections(r *room.Room) (map[string]protocol.Envelope, 
 	if h.config.ClubMode && r.ClubLiveDuel() {
 		spectatorSnapshot.Players = liveSpectatorPlayers(spectatorSnapshot.Players, publicView.Players, game)
 	}
+	spectatorSnapshot.TransientStack = history.departed(-1, spectatorSnapshot)
 	publicEnvelope, err := protocol.NewEnvelope(protocol.TypeRulesSnapshot, spectatorSnapshot)
 	if err != nil {
 		return nil, err
@@ -229,21 +235,23 @@ func normalizeForgeSnapshot(roomID string, game forgeRoomGame,
 	return normalizeForgeSnapshotForSeat(roomID, game, view, -1)
 }
 
+func (game forgeRoomGame) seatForPlayerID(playerID string) (int, error) {
+	playerIndex, err := forge.PlayerIndexFromID(playerID)
+	if err != nil {
+		return 0, err
+	}
+	seat, ok := game.playerToSeat[playerIndex]
+	if !ok {
+		return 0, fmt.Errorf("Forge player %d has no room seat", playerIndex)
+	}
+	return seat, nil
+}
+
 func normalizeForgeSnapshotForSeat(roomID string, game forgeRoomGame, view forge.GameView, viewerSeat int) (protocol.RulesGameSnapshot, error) {
 	if view.GameID != game.gameID {
 		return protocol.RulesGameSnapshot{}, errors.New("Forge snapshot game id does not match room")
 	}
-	seatForID := func(playerID string) (int, error) {
-		playerIndex, err := forge.PlayerIndexFromID(playerID)
-		if err != nil {
-			return 0, err
-		}
-		seat, ok := game.playerToSeat[playerIndex]
-		if !ok {
-			return 0, fmt.Errorf("Forge player %d has no room seat", playerIndex)
-		}
-		return seat, nil
-	}
+	seatForID := game.seatForPlayerID
 	activeSeat, err := seatForID(view.ActivePlayerID)
 	if err != nil {
 		return protocol.RulesGameSnapshot{}, err
@@ -423,25 +431,12 @@ func normalizeForgeSnapshotForSeat(roomID string, game forgeRoomGame, view forge
 	if viewerSeat >= 0 && !view.GameOver && len(view.ExternalPlayables) != 0 {
 		snapshot.ExternalPlayables = projectedExternalPlayables(view.ExternalPlayables, snapshot.Zones, viewerSeat, seatForID)
 	}
-	for _, stackObject := range view.Stack {
-		controllerSeat, err := seatForID(stackObject.ControllerID)
+	for _, object := range view.Stack {
+		projected, err := projectStackObject(game, view, object)
 		if err != nil {
 			return protocol.RulesGameSnapshot{}, err
 		}
-		ownerSeat := -1
-		if stackObject.OwnerID != "" {
-			ownerSeat, err = seatForID(stackObject.OwnerID)
-			if err != nil {
-				return protocol.RulesGameSnapshot{}, err
-			}
-		}
-		snapshot.Stack = append(snapshot.Stack, protocol.RulesStackObject{
-			ID: stackObject.ID, SourceID: stackObject.SourceID, CastID: validatedCastID(stackObject.CastID),
-			ControllerSeat: controllerSeat, OwnerSeat: ownerSeat,
-			Identity: rulesIdentity(stackObject.Identity), Text: stackObject.Text,
-			Copy:    stackObject.Copy && stackObject.Identity.Name != "",
-			Targets: projectedRulesStackTargets(stackObject.Targets, view, seatForID),
-		})
+		snapshot.Stack = append(snapshot.Stack, projected)
 	}
 	if view.WinnerID != "" {
 		winnerSeat, err := seatForID(view.WinnerID)
@@ -451,6 +446,27 @@ func normalizeForgeSnapshotForSeat(roomID string, game forgeRoomGame, view forge
 		snapshot.WinnerSeat = &winnerSeat
 	}
 	return snapshot, nil
+}
+
+func projectStackObject(game forgeRoomGame, view forge.GameView, stackObject forge.StackObjectView) (protocol.RulesStackObject, error) {
+	controllerSeat, err := game.seatForPlayerID(stackObject.ControllerID)
+	if err != nil {
+		return protocol.RulesStackObject{}, err
+	}
+	ownerSeat := -1
+	if stackObject.OwnerID != "" {
+		ownerSeat, err = game.seatForPlayerID(stackObject.OwnerID)
+		if err != nil {
+			return protocol.RulesStackObject{}, err
+		}
+	}
+	return protocol.RulesStackObject{
+		ID: stackObject.ID, SourceID: stackObject.SourceID, CastID: validatedCastID(stackObject.CastID),
+		ControllerSeat: controllerSeat, OwnerSeat: ownerSeat,
+		Identity: rulesIdentity(stackObject.Identity), Text: stackObject.Text,
+		Copy:    stackObject.Copy && stackObject.Identity.Name != "",
+		Targets: projectedRulesStackTargets(stackObject.Targets, view, game.seatForPlayerID),
+	}, nil
 }
 
 func projectedRulesStackTargets(targets []forge.StackTargetView, view forge.GameView,

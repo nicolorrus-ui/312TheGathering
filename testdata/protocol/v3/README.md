@@ -91,6 +91,7 @@ WebSocket. The decision fixture includes only the model seat's private hand.
 | `rules-snapshot-live-spectator.json` | S -> C | Club live spectator view with each player's current main-deck library counts, including zero |
 | `rules-snapshot-pending-cast.json` | S -> C | An announced spell during payment, including the hand origin visible to its owner |
 | `rules-snapshot-card-moves.json` | S -> C | Anonymous opponent draw and a physical spell moving from hand through the stack to a public graveyard object |
+| `rules-snapshot-transient-stack.json` | S -> C | A land's entry trigger resolved during delegated passes before the viewer's next snapshot |
 | `rules-prompt-sequenced.json` / `rules-prompt-cleared-sequenced.json` | S -> C | A decision paired with `rules-snapshot-owner.json` at sequence 8, and a later empty decision at sequence 9; cleared prompts carry no private choices |
 | `rules-snapshot-relationships.json` | S -> C | Public colorless mana, confirmed blocking pairs and an attachment to a permanent |
 | `rules-snapshot-turn-control.json` | S -> C | Controlled opponent, permitted hand and library top, and independent permanent entry, copy and sickness flags |

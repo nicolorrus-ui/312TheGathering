@@ -389,4 +389,6 @@ type RulesGameSnapshot struct {
 	PromptFollows bool                `json:"promptFollows,omitempty"`
 
 	ExternalPlayables []RulesExternalPlayable `json:"externalPlayables,omitempty"`
+	// Entries that left the stack during delegated passes in this publication.
+	TransientStack []RulesStackObject `json:"transientStack,omitempty"`
 }

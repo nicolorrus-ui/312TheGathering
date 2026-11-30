@@ -1,0 +1,21 @@
+{
+  "type": "rules.snapshot",
+  "seq": 12,
+  "payload": {
+    "roomId": "ABCDEF", "gameId": "ABCDEF-1", "turn": 1, "step": "main1", "activeSeat": 0, "prioritySeat": 0,
+    "players": [
+      {"seat": 0, "name": "Alice", "status": "playing", "life": 22, "counters": [], "manaPool": [], "commanders": []},
+      {"seat": 1, "name": "Bob", "status": "playing", "life": 20, "counters": [], "manaPool": [], "commanders": []}
+    ],
+    "zones": [
+      {"zone": "battlefield", "ownerSeat": 0, "count": 1, "cards": [
+        {"id": "card-8", "visible": true, "identity": {"name": "Radiant Fountain", "setCode": "M15", "collectorNumber": "245"}, "ownerSeat": 0, "controllerSeat": 0, "counters": []}
+      ]}
+    ],
+    "stack": [],
+    "transientStack": [
+      {"id": "stack-5", "sourceId": "card-8", "controllerSeat": 0, "ownerSeat": 0, "identity": {"name": "Radiant Fountain", "setCode": "M15", "collectorNumber": "245"}, "text": "You gain 2 life."}
+    ],
+    "gameOver": false
+  }
+}

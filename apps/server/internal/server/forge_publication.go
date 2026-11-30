@@ -16,8 +16,9 @@ import (
 // An adopted direct commit defers smart passes until its private confirmation.
 func (h *Handler) prepareForgePublication(r *room.Room, game forgeRoomGame, deferPriority bool) (forgeStartState, error) {
 	state := forgeStartState{}
+	var history delegatedStackHistory
 	if !deferPriority {
-		if err := h.advanceRulesPriority(r, game); err != nil {
+		if err := h.advanceRulesPriority(r, game, &history); err != nil {
 			return state, err
 		}
 	}
@@ -37,7 +38,7 @@ func (h *Handler) prepareForgePublication(r *room.Room, game forgeRoomGame, defe
 		}
 	}
 	var err error
-	state.projections, err = h.rulesProjections(r)
+	state.projections, err = h.rulesProjectionsWithStack(r, &history)
 	if err != nil {
 		return state, err
 	}
