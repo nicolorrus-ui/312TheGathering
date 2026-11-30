@@ -174,6 +174,7 @@ func projectedRulesPrompt(roomID, gameID string,
 	prompt.ScryDestinations = append([]string{}, view.ScryDestinations...)
 	prompt.IncludesOtherZones = view.IncludesOtherZones
 	prompt.ReplacementOrder = view.ReplacementOrder
+	prompt.RevealChoice = view.RevealChoice
 	prompt.OrderItems = make([]protocol.RulesPromptOrderItem, 0, len(view.OrderItems))
 	for _, item := range view.OrderItems {
 		prompt.OrderItems = append(prompt.OrderItems, protocol.RulesPromptOrderItem{

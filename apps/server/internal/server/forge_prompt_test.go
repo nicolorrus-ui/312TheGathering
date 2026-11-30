@@ -68,14 +68,14 @@ func TestRulesCombatSourceWithNoTargetsKeepsWireArray(t *testing.T) {
 
 func TestProjectedRulesPromptPreservesReadOnlyCards(t *testing.T) {
 	view, err := forge.NormalizePrompt(json.RawMessage(`{"promptId":1,"decidingPlayerId":"player-0","input":{
-        "type":"chooseCards","min":0,"max":1,"includesOtherZones":true,"cards":[
+        "type":"chooseCards","min":0,"max":1,"includesOtherZones":true,"revealChoice":true,"cards":[
         {"id":"hidden-library-land","identity":{"name":"Forest"},"readOnly":true},
         {"id":"candidate","identity":{"name":"Island"}}]}}`))
 	if err != nil {
 		t.Fatal(err)
 	}
 	prompt, err := projectedRulesPrompt("ROOM", "game-1", view, forgeRoomGame{}, nil)
-	if err != nil || !prompt.IncludesOtherZones || len(prompt.Cards) != 2 || !prompt.Cards[0].ReadOnly || prompt.Cards[1].ReadOnly {
+	if err != nil || !prompt.IncludesOtherZones || !prompt.RevealChoice || len(prompt.Cards) != 2 || !prompt.Cards[0].ReadOnly || prompt.Cards[1].ReadOnly {
 		t.Fatalf("combined prompt = %+v, %v", prompt, err)
 	}
 	data, err := json.Marshal(prompt)

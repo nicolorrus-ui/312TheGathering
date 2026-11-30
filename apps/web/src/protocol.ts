@@ -34,6 +34,7 @@ export type Choice = { responseId: string; label: string; weight: number; canRep
 export type PromptCard = Identity & { id: string; selected?: boolean; readOnly?: boolean };
 export type Prompt = {
   replacementOrder?: boolean;
+  revealChoice?: boolean;
   roomId: string; gameId: string; pending: boolean; promptId: number; kind: string; supported: boolean;
   legalNames?: string[]; searchKind?: "name" | "type";
   manaSourceId?: string; includesOtherZones?: boolean;

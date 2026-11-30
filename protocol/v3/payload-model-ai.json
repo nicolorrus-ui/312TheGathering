@@ -148,6 +148,7 @@
         },
         {"name": "legalNames", "type": "array", "required": false, "items": {"type": "string"}},
         {"name": "searchKind", "type": "string", "required": false},
+        {"name": "revealChoice", "type": "boolean", "required": false},
         {
           "name": "manaSourceId",
           "type": "string",

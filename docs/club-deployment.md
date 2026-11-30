@@ -181,7 +181,12 @@ first. Hover or focus a card to inspect the image. With Collected Company, the
 eligible creatures appear first among the six cards. With Narset, Parter of
 Veils, the eligible noncreature, nonland cards appear first among the cards
 you looked at. The remaining visible cards follow in their original order.
-When an effect reveals cards and asks you to pick from them, select from the revealed cards in the same window.
+When an effect only shows cards, play continues immediately. For example,
+Goblin Guide reveals the defending player's top card without pausing combat.
+When an effect shows cards and asks you to choose, select the cards and press
+**Continue** in the same window. If there are no eligible cards, press
+**Continue** with an empty selection. This also applies when Thought-Knot Seer
+reveals a hand containing only lands or an empty hand.
 For battlefield-only choices, click the highlighted permanents and use the priority
 controls to finish. Choices that also cover another card zone open a window.
 Use **Minimize** and **Expand** to inspect the board during a windowed choice.

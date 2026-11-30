@@ -348,6 +348,7 @@
         {"name": "paymentId", "type": "string", "required": false},
         {"name": "legalNames", "type": "array", "required": false, "items": {"type": "string"}},
         {"name": "searchKind", "type": "string", "required": false},
+        {"name": "revealChoice", "type": "boolean", "required": false},
         {"name": "manaSourceId", "type": "string", "required": false},
         {"name": "title", "type": "string", "required": true},
         {"name": "detail", "type": "string", "required": true},

@@ -252,8 +252,9 @@ export function Decision({ prompt, targetIds, toggleTarget, submit, disabled }: 
   const submitKinds = ["chooseBoardTargets", "chooseCards", "mulliganPutBack", "chooseBoolean", "chooseColor", "chooseFromSelection",
     "chooseNumber", "chooseCardName", "reorder", "chooseDamageAssignmentOrder", "scry",
     "chooseBlockers", "chooseCombatDamageAssignment"];
+  const confirmLabel = prompt.revealChoice ? "Continue" : prompt.replacementOrder ? "OK" : "Confirm";
   const confirmButton = prompt.supported && submitKinds.includes(prompt.kind) &&
-    <button className="primary" type="button" aria-keyshortcuts="Space" disabled={disabled || !enabled} onClick={() => confirm(response)}>{prompt.replacementOrder ? "OK" : "Confirm"}</button>;
+    <button className="primary" type="button" aria-keyshortcuts="Space" disabled={disabled || !enabled} onClick={() => confirm(response)}>{confirmLabel}</button>;
   return <DecisionPanel title={prompt.title || "Forge decision"} hideTitle={Boolean(namesDisplayedCard(prompt, prompt.title))}
     compactActions={prompt.kind === "chooseBoardTargets" && confirmButton ? <footer>{confirmButton}</footer> : undefined}>
     <fieldset disabled={disabled}>

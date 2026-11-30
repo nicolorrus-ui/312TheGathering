@@ -223,7 +223,7 @@ async function verifyDecisionWindow(peer, panel, selection) {
   assert.ok(Math.abs(box.x + box.width / 2 - viewport.width / 2) <= 2);
   assert.ok(Math.abs(box.y + box.height / 2 - viewport.height / 2) <= 2);
 
-  const confirm = await panel.getByRole("button", { name: "Confirm", exact: true }).boundingBox();
+  const confirm = await panel.getByRole("button", { name: prompt.revealChoice ? "Continue" : "Confirm", exact: true }).boundingBox();
   assert.ok(confirm && confirm.y + confirm.height <= box.y + box.height);
 
   const selectedId = prompt.promptId;
@@ -356,7 +356,7 @@ async function act(peer, opponent) {
     case "chooseFromSelection":
     case "chooseColor":
       await clickFirst(panel.locator(".choices button"));
-      await panel.getByRole("button", { name: "Confirm", exact: true }).click({ timeout: 4500 });
+      await panel.getByRole("button", { name: prompt.revealChoice ? "Continue" : "Confirm", exact: true }).click({ timeout: 4500 });
       break;
     case "mulligan":
       await panel.getByRole("button", { name: "Keep hand" }).click({ timeout: 4500 });
@@ -416,7 +416,7 @@ async function act(peer, opponent) {
       } else {
         for (let i = 0; i < prompt.minCardSelections; i++) await panel.locator(".choice-card:not([disabled])").nth(i).click();
       }
-      await panel.getByRole("button", { name: "Confirm", exact: true }).click({ timeout: 4500 });
+      await panel.getByRole("button", { name: prompt.revealChoice ? "Continue" : "Confirm", exact: true }).click({ timeout: 4500 });
       break;
     }
     case "chooseAttackers":

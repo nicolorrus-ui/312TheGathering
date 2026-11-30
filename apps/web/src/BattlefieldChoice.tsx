@@ -3,7 +3,7 @@
 import type { Card, Prompt, Response } from "./protocol";
 
 export function battlefieldChoice(prompt: Prompt | undefined, permanents: Card[]) {
-  if (!prompt?.supported || prompt.includesOtherZones) return;
+  if (!prompt?.supported || prompt.includesOtherZones || prompt.revealChoice) return;
   const onTable = new Set(permanents.map((card) => card.id));
   const candidates = new Map<string, string>();
   const selected = new Set<string>();
