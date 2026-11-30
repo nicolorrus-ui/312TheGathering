@@ -61,12 +61,15 @@ final class NativeSnapshot {
         if (game.getStartingPlayer() != null) result.addProperty("startingPlayerId", playerId(game, game.getStartingPlayer()));
         JsonArray playerViews = new JsonArray();
         JsonArray zones = new JsonArray();
+        NativeExternalPlayables external = viewingPlayer == null || game.isGameOver() ? null
+                : new NativeExternalPlayables(game, viewingPlayer);
         for (Player player : players) {
             playerViews.add(player(game, player));
-            for (ZoneType zone : ZONES) zones.add(zone(game, player, zone, viewingPlayer, knowledge));
+            for (ZoneType zone : ZONES) zones.add(zone(game, player, zone, viewingPlayer, knowledge, external));
         }
         result.add("players", playerViews);
         result.add("zones", zones);
+        if (external != null && !external.entries.isEmpty()) result.add("externalPlayables", external.entries);
         JsonArray stackViews = stack(game, viewingPlayer, zones);
         result.add("stack", stackViews);
         for (int index = 0; index < players.size(); index++) {
@@ -156,7 +159,8 @@ final class NativeSnapshot {
         return result;
     }
 
-    private static JsonObject zone(Game game, Player player, ZoneType zone, Player viewer, NativeHandKnowledge knowledge) {
+    private static JsonObject zone(Game game, Player player, ZoneType zone, Player viewer,
+            NativeHandKnowledge knowledge, NativeExternalPlayables external) {
         JsonObject result = new JsonObject();
         result.addProperty("zone", zone.name().toLowerCase(Locale.ROOT));
         result.addProperty("ownerId", playerId(game, player));
@@ -168,7 +172,7 @@ final class NativeSnapshot {
             int position = count++;
             // Bulk library order and hidden card IDs never cross the boundary.
             if (zone == ZoneType.Library && position != 0) continue;
-            boolean hiddenTop = zone == ZoneType.Library && viewer != null && !card.mayContinuouslyLook(viewer);
+            boolean hiddenTop = zone == ZoneType.Library && viewer != null && !(external == null ? card.mayContinuouslyLook(viewer) : external.canSeeLibraryTop(card));
             if (zone.isHidden()) {
                 if (hiddenTop || !canSeeIdentity(card, viewer)) {
                     JsonObject remembered = knowledge == null ? null : knowledge.remembered(card, viewer);
@@ -181,6 +185,7 @@ final class NativeSnapshot {
                 }
             }
             cards.add(card(game, card, viewer, zone == ZoneType.Battlefield));
+            if (external != null) external.consider(card, zone);
         }
         if (zone == ZoneType.Hand && viewer != player) {
             // Opponents know these cards, not their positions in a private hand.

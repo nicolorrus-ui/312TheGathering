@@ -5,6 +5,7 @@ package org.hexproof.forge;
 import com.google.gson.*;
 import forge.card.MagicColor;
 import forge.game.GameStage;
+import forge.game.ability.AbilityUtils;
 import forge.game.card.Card;
 import forge.game.mana.Mana;
 import forge.game.phase.PhaseType;
@@ -32,7 +33,7 @@ public final class NativeTurnAccessRegressionTest {
                 return null;
             });
             List<String> scenarios = args.length > 1 ? List.of(args[1])
-                    : List.of("control-human", "control-ai", "chocobo", "promised-turns", "aeons-turns", "arrival");
+                    : List.of("control-human", "control-ai", "chocobo", "permission-observation", "promised-turns", "aeons-turns", "arrival");
             for (String scenario : scenarios) {
                 JsonObject setup = scenario.equals("control-ai") ? NativeAiRegressionTest.setup("normal", 1)
                         : NativeIsolationRegressionTest.setup("turn-access", 42);
@@ -48,6 +49,7 @@ public final class NativeTurnAccessRegressionTest {
                     switch (scenario) {
                         case "control-human", "control-ai" -> controlled(session, owner);
                         case "chocobo" -> chocobo(session, owner);
+                        case "permission-observation" -> permissionObservation(session, owner);
                         case "promised-turns", "aeons-turns" -> turns(session, owner, scenario.equals("promised-turns"));
                         case "arrival" -> arrivals(session, owner);
                         default -> throw new IllegalArgumentException(scenario);
@@ -70,6 +72,7 @@ public final class NativeTurnAccessRegressionTest {
 
     private static void controlled(NativeSession session, Player master) throws Exception {
         Player slave = session.game.getPlayers().get(1);
+        Card flashback = card(session.game, slave, "Deep Analysis", ZoneType.Graveyard);
         Card land = card(session.game, slave, "Forest", ZoneType.Hand);
         card(session.game, master, "Island", ZoneType.Hand);
         var original = slave.getController();
@@ -77,6 +80,8 @@ public final class NativeTurnAccessRegressionTest {
         slave.addController(timestamp, master);
         session.game.getPhaseHandler().devModeSet(PhaseType.MAIN1, slave, false, 2);
         session.game.getAction().checkStaticAbilities();
+        require(hasExternal(session, 0, flashback) && !hasExternal(session, 1, flashback) && !hasExternal(session, -1, flashback),
+                "Private play permissions did not follow turn control");
         require(zone(session, 0, 1, "hand").size() == 1 && zone(session, -1, 1, "hand").isEmpty(),
                 "Controller's permitted hand missing or leaked to spectator");
         require(zone(session, 1, 0, "hand").isEmpty(), "Controlled player learned the master's hand");
@@ -111,11 +116,50 @@ public final class NativeTurnAccessRegressionTest {
         });
         require(prompts.get() == 2, "Controlled priority or synchronous choice was skipped");
         slave.removeController(timestamp);
+        require(hasExternal(session, 1, flashback) && !hasExternal(session, 0, flashback), "Flashback permission did not return");
         require(slave.getController() == original, "Original human/AI controller did not return");
         card(session.game, slave, "Plains", ZoneType.Hand);
         require(zone(session, 0, 1, "hand").isEmpty(), "Private hand permission survived control ending");
         require(!NativeSnapshot.capture(session.game, session.id, 0, slave).getAsJsonArray("players")
                 .get(1).getAsJsonObject().has("controllingPlayerId"), "Control status survived control ending");
+    }
+
+    private static boolean hasExternal(NativeSession session, int viewer, Card card) {
+        return externalIds(session, viewer).contains(NativeSnapshot.cardId(card));
+    }
+
+    private static Set<String> externalIds(NativeSession session, int viewer) {
+        JsonArray grants = NativeSnapshot.capture(session.game, session.id, viewer, null).getAsJsonArray("externalPlayables");
+        Set<String> ids = new HashSet<>();
+        if (grants != null) for (var entry : grants) ids.add(entry.getAsJsonObject().get("objectId").getAsString());
+        return ids;
+    }
+
+    private static void permissionObservation(NativeSession session, Player owner) {
+        List<Card> alternates = List.of("Boulderbranch Golem", "Gnarled Scarhide", "Riverglide Pathway",
+                "Bonecrusher Giant", "Wear // Tear").stream()
+                .map(name -> card(session.game, owner, name, ZoneType.Graveyard)).toList();
+        session.game.getAction().checkStaticAbilities();
+        checkPermissionObservations(session, owner, alternates, false);
+        var will = card(session.game, owner, "Yawgmoth's Will", ZoneType.Stack).getFirstSpellAbility();
+        will.setActivatingPlayer(owner);
+        AbilityUtils.resolve(will);
+        session.game.getAction().checkStaticAbilities();
+        checkPermissionObservations(session, owner, alternates, true);
+    }
+
+    private static void checkPermissionObservations(NativeSession session, Player owner, List<Card> cards, boolean permitted) {
+        long timestamp = session.game.getTimestamp();
+        JsonObject initial = NativeSnapshot.capture(session.game, session.id, -1, owner);
+        for (int i = 0; i < 3; i++) {
+            Set<String> own = externalIds(session, 0), other = externalIds(session, 1);
+            for (Card card : cards) {
+                String id = NativeSnapshot.cardId(card);
+                require(own.contains(id) == permitted && !other.contains(id), "Wrong graveyard permission for " + card.getName());
+            }
+            require(initial.equals(NativeSnapshot.capture(session.game, session.id, -1, owner)), "A private capture changed the public board");
+        }
+        require(timestamp == session.game.getTimestamp(), "Reading alternate faces or costs advanced Forge's rules timestamp");
     }
 
     private static void chocobo(NativeSession session, Player owner) throws Exception {
@@ -125,6 +169,8 @@ public final class NativeTurnAccessRegressionTest {
         Card nextLand = card(session.game, owner, "Island", ZoneType.Library);
         session.game.getAction().checkStaticAbilities();
         require(zone(session, 0, 0, "library").size() == 1, "Chocobo top look unavailable");
+        require(hasExternal(session, 0, top) && !hasExternal(session, 0, nextBird) && !hasExternal(session, 1, top),
+                "Library permissions included a deeper card or crossed viewers");
         require(zone(session, 1, 0, "library").isEmpty() && zone(session, -1, 0, "library").isEmpty(),
                 "Chocobo private look leaked");
         var human = (PlayerControllerHuman) owner.getController();

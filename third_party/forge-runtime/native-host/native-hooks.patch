@@ -561,10 +561,69 @@ index 0dc85c83198b74ec7ea1de30dbb20ed97f0a5bac..6154bccffa113230c7038ba4e40b56d9
              if (dontRevealToOwner && cardOwner == p) {
                  continue;
 diff --git a/forge-game/src/main/java/forge/game/GameActionUtil.java b/forge-game/src/main/java/forge/game/GameActionUtil.java
-index 81affb18d28703a693c456d718242341c47dd589..a8fa2cc79afc41923a100ad8ad9e369e643da1a1 100644
+index 81affb18d28703a693c456d718242341c47dd589..91e9bf07a8b83f1e00ef7c0ff2e5208a386434df 100644
 --- a/forge-game/src/main/java/forge/game/GameActionUtil.java
 +++ b/forge-game/src/main/java/forge/game/GameActionUtil.java
-@@ -950,6 +950,8 @@ public final class GameActionUtil {
+@@ -187,7 +187,7 @@ public final class GameActionUtil {
+ 
+                         // if source has No Mana cost, and flashback doesn't have own one,
+                         // flashback can't work
+-                        if (keyword.equals("Flashback") && source.getManaCost().isNoCost()) {
++                        if (!hasGraveyardAlternativeManaCost(inst, source)) {
+                             continue;
+                         }
+ 
+@@ -197,7 +197,7 @@ public final class GameActionUtil {
+                             continue;
+                         }
+ 
+-                        if (keyword.equals("Harmonize") && source.getManaCost().isNoCost()) {
++                        if (!hasGraveyardAlternativeManaCost(inst, source)) {
+                             continue;
+                         }
+ 
+@@ -307,6 +307,10 @@ public final class GameActionUtil {
+         return alternatives;
+     }
+ 
++    public static boolean hasGraveyardAlternativeManaCost(KeywordInterface keyword, Card source) {
++        return !source.getManaCost().isNoCost() || keyword.getOriginal().contains(":");
++    }
++
+     public static SpellAbility getGraveyardSpellByKeyword(KeywordInterface inst, SpellAbility sa, Player activator, AlternativeCost altCost) {
+         String keyword = inst.getOriginal();
+         SpellAbility newSA = null;
+@@ -331,6 +335,12 @@ public final class GameActionUtil {
+         return newSA;
+     }
+ 
++    public static boolean mayPlayAllowsRoute(final SpellAbility sa, final StaticAbility grant, boolean withoutCost) {
++        if (withoutCost && (!sa.isBasicSpell() || (sa.costHasManaX() && sa.getPayCosts().getCostMana() != null
++                && sa.getPayCosts().getCostMana().getXMin() > 0))) return false;
++        return !sa.isKeyword(Keyword.WARP) || sa.getHostCard().equals(grant.getHostCard());
++    }
++
+     public static List<SpellAbility> getMayPlaySpellOptions(final SpellAbility sa, final Card source, final Player activator, boolean altCostOnly) {
+         final List<SpellAbility> alternatives = Lists.newArrayList();
+ 
+@@ -343,15 +353,7 @@ public final class GameActionUtil {
+             if (o.getAbility().hasParam("MayPlayNotSorcerySpeed") && activator.canCastSorcery()) {
+                 continue;
+             }
+-            // non basic are only allowed if PayManaCost is yes
+-            if ((!sa.isBasicSpell() || (sa.costHasManaX() && sa.getPayCosts().getCostMana() != null
+-                    && sa.getPayCosts().getCostMana().getXMin() > 0)) && o.getPayManaCost() == PayManaCost.NO) {
+-                continue;
+-            }
+-            // Timeline Culler overrides zone restriction
+-            if (sa.isKeyword(Keyword.WARP) && !sa.getHostCard().equals(o.getHost())) {
+-                continue;
+-            }
++            if (!mayPlayAllowsRoute(sa, o.getAbility(), o.getPayManaCost() == PayManaCost.NO)) continue;
+             final Card host = o.getHost();
+ 
+             SpellAbility newSA;
+@@ -950,6 +952,8 @@ public final class GameActionUtil {
          return completeList;
      }
  
@@ -573,7 +632,7 @@ index 81affb18d28703a693c456d718242341c47dd589..a8fa2cc79afc41923a100ad8ad9e369e
      /**
       * Undoes a cast or activation that couldn't be completed.
       * @param waitingMark the waiting trigger count before the cast began: only the triggers since then are cleared
-@@ -1009,10 +1011,8 @@ public final class GameActionUtil {
+@@ -1009,10 +1013,8 @@ public final class GameActionUtil {
              if (ability.hasParam("Prototype")) {
                  oldCard.removeCloneState(oldCard.getPrototypeTimestamp());
              }
@@ -2104,6 +2163,49 @@ index 89e36d1808a5489b4e0589e08e3dbfc18e5c0591..33527b9fab307723de311a801051cb05
      public boolean isEmerge() {
          return isAlternativeCost(AlternativeCost.Emerge);
      }
+diff --git a/forge-game/src/main/java/forge/game/spellability/SpellAbilityRestriction.java b/forge-game/src/main/java/forge/game/spellability/SpellAbilityRestriction.java
+index 2e0a46ce1daa755952e748ba7fa2c7782ab5d9f7..dfcb6739687d5627594732279b47d6e7b2ff5247 100644
+--- a/forge-game/src/main/java/forge/game/spellability/SpellAbilityRestriction.java
++++ b/forge-game/src/main/java/forge/game/spellability/SpellAbilityRestriction.java
+@@ -198,8 +198,15 @@ public class SpellAbilityRestriction extends SpellAbilityVariables implements IH
+      *            a {@link forge.game.spellability.SpellAbility} object.
+      * @return a boolean.
+      */
++    public static boolean allowsZoneOwner(Card c, Player player, ZoneType origin) {
++        return player == c.getOwner() || (origin == ZoneType.Graveyard && player.hasKeyword("Shaman's Trance"));
++    }
++
+     public final boolean checkZoneRestrictions(final Card c, final SpellAbility sa) {
+-        final Player activator = sa.getActivatingPlayer();
++        return checkZoneRestrictions(c, sa, sa.getActivatingPlayer());
++    }
++
++    public final boolean checkZoneRestrictions(final Card c, final SpellAbility sa, final Player activator) {
+         final Zone cardZone = c.getLastKnownZone();
+ 
+         if (cardZone == null || this.getZone() == null || !cardZone.is(this.getZone())) {
+@@ -251,8 +258,7 @@ public class SpellAbilityRestriction extends SpellAbilityVariables implements IH
+         // Reaching here means the card is in a zone of the restricted type, and that has to be
+         // the activator's own. CR 109.5: a card outside the battlefield has no controller, so the
+         // "you" in "your graveyard" is its owner. Shaman's Trance makes every graveyard theirs.
+-        if (sa.isSpell() && activator != c.getOwner()
+-                && !(this.getZone() == ZoneType.Graveyard && activator.hasKeyword("Shaman's Trance"))) {
++        if (sa.isSpell() && !allowsZoneOwner(c, activator, getZone())) {
+             return false;
+         }
+ 
+@@ -318,7 +324,10 @@ public class SpellAbilityRestriction extends SpellAbilityVariables implements IH
+      * @return a boolean.
+      */
+     public final boolean checkActivatorRestrictions(final Card c, final SpellAbility sa) {
+-        Player activator = sa.getActivatingPlayer();
++        return checkActivatorRestrictions(c, sa, sa.getActivatingPlayer());
++    }
++
++    public final boolean checkActivatorRestrictions(final Card c, final SpellAbility sa, final Player activator) {
+ 
+         if (sa.isCastFromPlayEffect()) {
+             return true;
 diff --git a/forge-game/src/main/java/forge/game/spellability/SpellAbilityStackInstance.java b/forge-game/src/main/java/forge/game/spellability/SpellAbilityStackInstance.java
 index bbee24487bcfc0531f3b211638a4f2b6e8dd0f17..6b9211cfd4bd538798e7dce1798d2bc5add30ccc 100644
 --- a/forge-game/src/main/java/forge/game/spellability/SpellAbilityStackInstance.java
@@ -2134,6 +2236,52 @@ index f594f233cb9da3d2569a13289038fd44f62222b8..6877d1aa9d79e6a303793f06289cb999
  
      private int id;
  
+diff --git a/forge-game/src/main/java/forge/game/staticability/StaticAbilityAlternativeCost.java b/forge-game/src/main/java/forge/game/staticability/StaticAbilityAlternativeCost.java
+index add35b78192ba67308f12363e192c8055effe946..736d4af7a7237f7f15f7130297f0ba824303ae53 100644
+--- a/forge-game/src/main/java/forge/game/staticability/StaticAbilityAlternativeCost.java
++++ b/forge-game/src/main/java/forge/game/staticability/StaticAbilityAlternativeCost.java
+@@ -101,6 +101,13 @@ public class StaticAbilityAlternativeCost {
+         return result;
+     }
+ 
++    /** Read only the same rules that give a generated alternative cost a different origin. */
++    public static boolean grantsZone(StaticAbility ability, SpellAbility route, Card card, Player viewer, ZoneType zone) {
++        Set<ZoneType> zones = ability.getActiveZone();
++        return !ability.getHostCard().isImmutable() && zones != null && zones.size() == 1 && zones.contains(zone)
++                && apply(ability, route, card, viewer) && ability.checkConditions();
++    }
++
+     private static boolean apply(final StaticAbility stAb, final SpellAbility sa, final Card source, final Player pl) {
+         if (!stAb.matchesValidParam("ValidSA", sa)) {
+             return false;
+diff --git a/forge-game/src/main/java/forge/game/staticability/StaticAbilityContinuous.java b/forge-game/src/main/java/forge/game/staticability/StaticAbilityContinuous.java
+index 542e3b658e9532eff6b42162a5feaf33ac2eadaa..d82219188a5207314c68bf2198cc854df56ac567 100644
+--- a/forge-game/src/main/java/forge/game/staticability/StaticAbilityContinuous.java
++++ b/forge-game/src/main/java/forge/game/staticability/StaticAbilityContinuous.java
+@@ -939,9 +939,7 @@ public final class StaticAbilityContinuous {
+                     }
+                 }
+ 
+-                PlayerCollection mayPlayPlayers = params.containsKey("MayPlayPlayer") ?
+-                    AbilityUtils.getDefinedPlayers(affectedCard, params.get("MayPlayPlayer"), stAb) :
+-                    new PlayerCollection(controller);
++                PlayerCollection mayPlayPlayers = mayPlayPlayers(stAb, affectedCard);
+                 affectedCard.setMayPlay(mayPlayPlayers, mayPlayWithoutManaCost,
+                         mayPlayAltCost != null ? new Cost(mayPlayAltCost, false, affectedCard.equals(hostCard)) : null, mayPlayWithFlash,
+                         mayPlayGrantZonePermissions, stAb);
+@@ -1042,6 +1040,12 @@ public final class StaticAbilityContinuous {
+         return cards;
+     }
+ 
++    public static PlayerCollection mayPlayPlayers(StaticAbility ability, Card affectedCard) {
++        return ability.hasParam("MayPlayPlayer")
++                ? AbilityUtils.getDefinedPlayers(affectedCard, ability.getParam("MayPlayPlayer"), ability)
++                : new PlayerCollection(ability.getHostCard().getController());
++    }
++
+     private static List<Player> getAffectedPlayers(final StaticAbility stAb) {
+         final Map<String, String> params = stAb.getMapParams();
+         final Card hostCard = stAb.getHostCard();
 diff --git a/forge-game/src/main/java/forge/game/trigger/Trigger.java b/forge-game/src/main/java/forge/game/trigger/Trigger.java
 index 7f5a193954d57254e7e9c7704246473fc91432a1..8e0a9e1853a38c0de48da2bccb2f5d254d0ef6af 100644
 --- a/forge-game/src/main/java/forge/game/trigger/Trigger.java
@@ -2195,6 +2343,58 @@ index 6b20029a177e3848d61b8ddd9a6630244b3b65af..24226d9f6819194b2e2b16a795f84cba
              final Map<AbilityKey, Object> runParams = AbilityKey.mapFromCard(source);
              runParams.put(AbilityKey.SpellAbility, sa);
              game.getTriggerHandler().runTrigger(TriggerType.AbilityResolves, runParams, false);
+diff --git a/forge-game/src/main/java/forge/game/zone/PlayerZone.java b/forge-game/src/main/java/forge/game/zone/PlayerZone.java
+index 7835e493b3cc370c2cffdaef3c40d9283e981c1c..7b83b7abc358d67b7e16d03d352c719b04e13bed 100644
+--- a/forge-game/src/main/java/forge/game/zone/PlayerZone.java
++++ b/forge-game/src/main/java/forge/game/zone/PlayerZone.java
+@@ -18,6 +18,7 @@
+ package forge.game.zone;
+ 
+ import com.google.common.collect.Iterables;
++import forge.game.GameActionUtil;
+ import forge.game.card.Card;
+ import forge.game.card.CardLists;
+ import forge.game.card.CardPlayOption;
+@@ -55,19 +56,7 @@ public class PlayerZone extends Zone {
+                 return true;
+             }
+ 
+-            // Keywords like Flashback/Escape create alternative SAs at play time,
+-            // not stored on the card or in the mayPlay map. Check directly.
+-            if (PlayerZone.this.is(ZoneType.Graveyard) && (c.hasKeyword(Keyword.FLASHBACK)
+-                    || c.hasKeyword(Keyword.RETRACE) || c.hasKeyword(Keyword.JUMP_START)
+-                    || c.hasKeyword(Keyword.ESCAPE) || c.hasKeyword(Keyword.DISTURB)
+-                    || c.hasKeyword(Keyword.BEAM_ME_UP) || c.hasKeyword(Keyword.HARMONIZE)
+-                    || (c.hasKeyword(Keyword.MAYHEM) && c.wasDiscarded() && c.enteredThisTurn()))) {
+-                return true;
+-            }
+-            if (PlayerZone.this.is(ZoneType.Exile) && (c.isForetold() || c.isOnAdventure() || c.isPlotted())) {
+-                return true;
+-            }
+-
++            if (hasAlternativeZonePlay(c, getZoneType(), false) || is(ZoneType.Exile) && c.isOnAdventure()) return true;
+             for (final SpellAbility sa : c.getSpellAbilities()) {
+                 if (PlayerZone.this.is(sa.getRestrictions().getZone())) {
+                     return true;
+@@ -77,6 +66,18 @@ public class PlayerZone extends Zone {
+         }
+     }
+ 
++    /** Zone-based cast/play rights also used by Forge's external-zone card display. */
++    public static boolean hasAlternativeZonePlay(Card c, ZoneType zone, boolean land) {
++        if (zone == ZoneType.Exile) return !land && (c.isForetold() || c.isPlotted());
++        if (zone != ZoneType.Graveyard) return false;
++        if (c.hasKeyword(Keyword.MAYHEM) && c.wasDiscarded() && c.enteredThisTurn()) return true;
++        if (land) return false;
++        return c.hasKeyword(Keyword.RETRACE) || c.hasKeyword(Keyword.JUMP_START)
++                || c.hasKeyword(Keyword.ESCAPE) || c.hasKeyword(Keyword.DISTURB) || c.hasKeyword(Keyword.BEAM_ME_UP)
++                || c.getKeywords(Keyword.FLASHBACK).stream().anyMatch(k -> GameActionUtil.hasGraveyardAlternativeManaCost(k, c))
++                || c.getKeywords(Keyword.HARMONIZE).stream().anyMatch(k -> GameActionUtil.hasGraveyardAlternativeManaCost(k, c));
++    }
++
+     private final Player player;
+ 
+     public PlayerZone(final ZoneType zone, final Player inPlayer) {
 diff --git a/forge-game/src/main/java/forge/game/zone/Zone.java b/forge-game/src/main/java/forge/game/zone/Zone.java
 index 574dac41d2a804abe51fefc08c0aef4837cb51e7..76ee757f3852851fa81cc58ca2e4bed16cf57292 100644
 --- a/forge-game/src/main/java/forge/game/zone/Zone.java
