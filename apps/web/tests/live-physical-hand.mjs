@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { chromium } from "playwright-core";
 import { importDeck } from "./deck-import.mjs";
 import { checkXAndAbility } from "./live-x-and-ability.mjs";
+import { checkRequiredSpellTargets } from "./live-required-spell-targets.mjs";
 import { checkApnap } from "./live-apnap.mjs";
 import { checkLegacyPriority, legacyPriorityProfiles } from "./live-legacy-priority.mjs";
 import { checkManaPriority, checkSelectedStackYield } from "./live-stack-yield.mjs";
@@ -20,6 +21,7 @@ const url = process.env.CLUB_TEST_URL ?? "http://127.0.0.1:57320";
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM ?? "/usr/bin/chromium",
   args: ["--no-sandbox", "--disable-dev-shm-usage"] });
 const cases = {
+  requiredSpellTargets: "2 Force of Negation\n1 Pact of the Titan\n1 Memnite\n1 Bone Saw\n1 Mox Sapphire\n1 Island",
   apnap: "3 Mox Pearl\n3 Soul Warden\n2 Topplegeist",
   xAndAbility: "1 Stonecoil Serpent\n1 Ratchet Bomb\n2 Mox Pearl\n2 Mox Ruby\n1 Island",
   extraTurn: "4 Mox Sapphire\n3 Time Walk\n3 Island",
@@ -41,7 +43,7 @@ const cases = {
   scavenge: "30 Slitherhead\n30 Memnite",
   changingBattlefield: "1 Mishra's Factory\n1 Mox Pearl\n1 Mox Jet\n1 Mox Emerald\n1 Mox Sapphire\n1 Sleeper Agent\n1 Chatterstorm",
   battlefieldLayout: "2 Plains\n2 Mox Pearl\n2 Memnite\n2 Bone Saw",
-  stackPriority: "1 Khalni Garden\n2 Mishra's Bauble\n2 Pact of the Titan\n2 Island",
+  stackPriority: "1 Khalni Garden\n2 Mishra's Bauble\n2 Pact of the Titan\n1 Chrome Mox\n1 Island",
   stackAuto: "60 Khalni Garden",
 };
 const only = process.argv.slice(2);
@@ -263,6 +265,7 @@ async function gameCase(mode) {
     const profiles = mode === "legacyPriority" ? legacyPriorityProfiles(url) : undefined;
     const { seats, watch } = await start(contexts, cases[mode], profiles);
     const check = {
+      requiredSpellTargets: checkRequiredSpellTargets,
       apnap: checkApnap,
       legacyPriority: checkLegacyPriority,
       xAndAbility: checkXAndAbility, extraTurn: checkExtraTurn, skippedDraw: checkSkippedDraw, doubleStrike: checkDoubleStrike,
@@ -272,7 +275,7 @@ async function gameCase(mode) {
       changingBattlefield: checkChangingBattlefield, battlefieldLayout: checkBattlefieldLayout, stackPriority: checkStackPriority, stackAuto: checkAutoResolution,
     }[mode];
     if (check) {
-      await check({ seats, watch, until, button, zone, active, hand, field });
+      await check({ seats, watch, until, button, zone, active, hand, field, hitPoint, drag });
       assert.deepEqual([...seats, watch].flatMap(p => p.errors), [], "browser and server errors");
       assert.deepEqual(watch.responses, [], "the spectator cannot answer a decision");
       for (const p of seats) {

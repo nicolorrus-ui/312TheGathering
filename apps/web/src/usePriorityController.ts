@@ -29,7 +29,7 @@ export function usePriorityController({ game, seat, decision, automaticDecision,
   const hitStop = hitTemporary || permanentHere && run?.releasedStop !== availableId;
   const railStop = hitStop ? [permanentHere ? "Phase stop" : "One-time stop", ownTurn ? "My turn" : "Opponent’s turn",
     phases.find(([id]) => id === step)?.[1] ?? step].join(" · ") : undefined;
-  const progress = run && active ? progressYield(run, game, seat, settings.stopOnNewStack || settings.retainStackPriority) : undefined;
+  const progress = run && active ? progressYield(run, game, seat, settings) : undefined;
   // A manual choice returns control at its own prompt. A coinciding turn or stack
   // boundary still owes the player their next actual priority window.
   const manualHandoff = paired && !priority && !automaticDecision && !progress?.stop && !hold && !rejected;
@@ -42,7 +42,7 @@ export function usePriorityController({ game, seat, decision, automaticDecision,
   }
   const interrupt = rejected ? "Please answer this decision manually" : yieldStop;
   const held = !!latch && (latch.promptId === undefined || latch.promptId === decision?.promptId);
-  const ordinary = priority && ordinaryPass(priority, settings);
+  const ordinary = priority && ordinaryPass(priority, game, settings);
   const retainStack = settings.retainStackPriority && game.stack.length > 0;
   const reason = (!hold && !busy && !locked && !interrupt && !held && !hitStop && priority &&
     (run ? yieldLabel(run.target) : !retainStack && ordinary)) || undefined;

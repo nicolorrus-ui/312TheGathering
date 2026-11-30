@@ -2,6 +2,7 @@
 // SPDX-FileCopyrightText: 2026 Hexproof contributors
 
 import assert from "node:assert/strict";
+import { controls } from "./live-duel-efficiency.mjs";
 
 // Observe the actual animated geometry before either seat answers. A rightward
 // animation starting at the middle of the battlefield would miss this check.
@@ -55,7 +56,9 @@ async function checkFlight(peer, item, departed = false) {
   return sample;
 }
 
-export async function checkStackPriority({ seats, watch, until, button, zone, active, hand, field }) {
+export async function checkStackPriority(ctx) {
+  const { seats, watch, until, button, zone, active, hand, field } = ctx;
+  const { stays } = controls(ctx);
   const bauble = "Mishra's Bauble", garden = "Khalni Garden", pact = "Pact of the Titan";
   const viewers = [...seats, watch];
   await Promise.all(viewers.map(trackAbilityFlights));
@@ -64,9 +67,14 @@ export async function checkStackPriority({ seats, watch, until, button, zone, ac
     await hold(peer).waitFor();
     assert.equal(await hold(peer).getAttribute("aria-checked"), "true", "fresh seat holds priority");
   }
-  const opponentWindows = new Set();
-  let actor, stage = "waiting", heldOwnSpell = false, choseTarget = false, flights;
-  let opponentResponded = false, receivedResponse = false, activatedObject, startAt, sawTrigger, sawReturningAbility;
+  function assertPactOffered(peer) {
+    const cards = zone(peer, "hand").filter(c => c.identity?.name === pact);
+    assert(peer.prompt.options.some(o => o.kind === "cast" && cards.some(c => c.id === o.cardId)),
+      "Forge offers Pact of the Titan in this priority window");
+  }
+  const opponentWindows = new Map();
+  let actor, stage = "waiting", choseTarget = false, flights;
+  let opponentResponded = false, receivedResponse = false, activatedObject;
   for (let turns = 0; turns < 180; turns++) {
     const peer = await until(() => seats.find(p => p.game && p.prompt?.pending &&
       p.prompt.gameId === p.game.gameId && !p.handled.has(p.prompt.promptId) && !p.responses.some(r => r.promptId === p.prompt.promptId)), "next priority test input");
@@ -94,26 +102,41 @@ export async function checkStackPriority({ seats, watch, until, button, zone, ac
     } else if (q.kind === "chooseAction") {
       if (top?.identity?.name === pact) {
         assert.notEqual(top.controllerSeat, actor.seat);
-        if (peer === actor) receivedResponse = true;
-        await button(peer, "Pass priority").click();
+        if (peer === actor) {
+          assertPactOffered(peer);
+          await stays(peer);
+          receivedResponse = true;
+          await button(peer, "Pass priority").click();
+        } else {
+          await until(() => peer.responses.some(r => r.promptId === q.promptId && r.responseId === "$pass"),
+            "opponent passes automatically on their own Pact", 3000);
+        }
         continue;
       }
       if (top) {
         assert.equal(top.controllerSeat, actor.seat);
         if (peer === actor) {
-          if (stage === "heldSpell") heldOwnSpell = true;
-          else if (q.afterOwnStackAction) {
-            await until(() => peer.responses.some(r => r.promptId === q.promptId && r.responseId === "$pass"), "one automatic response to own spell or activation");
-            continue;
-          } else if (stage === "enters") sawTrigger = true;
-          else if (stage === "activation" && receivedResponse) sawReturningAbility = true;
-          else assert.fail("Unexpected second manual priority on " + stage);
-        } else {
-          opponentWindows.add(stage);
-          if (stage !== "heldSpell") {
-            assert.equal(await hold(actor).getAttribute("aria-checked"), "false");
-            assert.equal(await button(actor, "Pass priority").and(actor.page.locator(":enabled")).count(), 0, "only the acting seat may pass");
+          assertPactOffered(peer);
+          if (stage === "heldSpell") {
+            await stays(peer);
+            const stop = button(peer, "My turn · First main stop");
+            assert.equal(await stop.getAttribute("aria-pressed"), "false");
+            await stop.click();
+            await peer.page.keyboard.press("Control");
+            assert.equal(await hold(peer).getAttribute("aria-checked"), "false");
+            await stays(peer);
+            await stop.click();
           }
+          await until(() => peer.responses.some(r => r.promptId === q.promptId && r.responseId === "$pass"),
+            "automatic pass with an available Pact on own " + stage, 3000);
+          continue;
+        } else {
+          opponentWindows.set(stage, top.id);
+          assert.equal(await hold(actor).getAttribute("aria-checked"), "false");
+          assert.equal(await button(actor, "Pass priority").and(actor.page.locator(":enabled")).count(), 0,
+            "only the acting seat may pass");
+          assertPactOffered(peer);
+          await stays(peer);
           if (stage === "enters") {
             assert.equal(top.identity?.name, garden);
             flights = await Promise.all(viewers.map(viewer => checkFlight(viewer, top)));
@@ -129,19 +152,16 @@ export async function checkStackPriority({ seats, watch, until, button, zone, ac
       } else if (!actor && myMain) {
         const cards = zone(peer, "hand").map(card => card.identity?.name);
         const otherHand = zone(seats.find(p => p !== peer), "hand");
-        if (cards.includes(garden) && cards.filter(name => name === bauble).length >= 2 &&
+        if (cards.includes(garden) && cards.includes(pact) && cards.filter(name => name === bauble).length >= 2 &&
             otherHand.some(c => c.identity?.name === pact)) {
           actor = peer;
           stage = "heldSpell";
+          await hold(seats.find(p => p !== actor)).click();
           await active(peer, hand(peer), bauble).click();
           continue;
         }
       } else if (peer === actor && myMain && opponentWindows.has(stage)) {
         if (stage === "heldSpell") {
-          assert(heldOwnSpell, "Hold permits responding to your own spell");
-          await peer.page.keyboard.press("Control");
-          await until(async () => await hold(peer).getAttribute("aria-checked") === "false", "Ctrl toggles Hold");
-          startAt = actor.priorityHistory.length;
           stage = "enters";
           await active(peer, hand(peer), garden).click();
           continue;
@@ -160,16 +180,24 @@ export async function checkStackPriority({ seats, watch, until, button, zone, ac
           continue;
         }
         if (stage === "activation") {
-          const automatic = actor.priorityHistory.slice(startAt).filter(h => h.afterOwn);
-          assert.equal(automatic.length, 2, "exactly one self-initiated priority each for the cast and activation");
-          assert.equal(new Set(automatic.map(h => h.topId)).size, 2);
-          for (const h of automatic) assert(actor.responses.some(r => r.promptId === h.id && r.responseId === "$pass"));
-          assert(sawTrigger && sawReturningAbility, "the trigger and the ability after a response retain ordinary priority");
+          for (const [label, id] of opponentWindows) {
+            const own = actor.priorityHistory.filter(h => h.topId === id);
+            assert.equal(own.length, label === "activation" ? 2 : 1, label + " priority count");
+            for (const h of own) {
+              assert.equal(h.actions, "other", label + " offered a response");
+              assert.deepEqual(actor.responses.filter(r => r.promptId === h.id).map(r => r.responseId),
+                ["$pass"], label + " passed once without a manual pass");
+            }
+          }
           assert(choseTarget, "the activated ability asked for a target");
           assert(receivedResponse, "the hold-off seat received priority on the opponent's response");
           assert(zone(peer, "graveyard").some(c => c.identity?.name === bauble), "the sacrifice was paid");
+          console.log("PASS Hold and phase stop retained own spell, and Hold off passed own spell, ETB and " +
+            "activated ability with Pact available, including after the opponent's Pact resolved", flights);
+
+          await checkImprintDuringTurnYield(ctx, actor);
+          assertPactOffered(actor);
           assert.deepEqual(viewers.flatMap(p => p.errors), []);
-          console.log("PASS real held spell, one automatic pass after own spell and activation, retained ETB and returned ability priority, opponent decisions, mandatory target and source-to-stack animation", flights);
           return;
         }
       }
@@ -179,6 +207,36 @@ export async function checkStackPriority({ seats, watch, until, button, zone, ac
     }
   }
   throw Error("Priority scenario did not finish: " + stage);
+}
+
+async function checkImprintDuringTurnYield(ctx, actor) {
+  const { seats, button, zone } = ctx;
+  const { advance, play, progress, stays } = controls(ctx);
+  const other = seats.find(p => p !== actor);
+  const mox = "Chrome Mox", pact = "Pact of the Titan";
+  const otherOnMox = p => p === other && p.prompt.kind === "chooseAction" && p.game.stack[0]?.identity.name === mox;
+
+  await play(actor, mox);
+  await advance(otherOnMox, "opponent holds priority before Chrome Mox resolves", { yielding: actor });
+  const spell = other.game.stack[0].id;
+  await actor.page.keyboard.press("t");
+  const cancel = button(actor, "Cancel auto-pass");
+  await cancel.waitFor();
+  await progress(other);
+  await advance(p => otherOnMox(p) && p.game.stack[0].id !== spell,
+    "turn yield passes the new imprint trigger", { yielding: actor });
+  const trigger = other.game.stack[0];
+  assert.equal(trigger.controllerSeat, actor.seat);
+  assert.equal(trigger.sourceId, zone(actor, "battlefield").find(c => c.identity.name === mox).id);
+  await cancel.waitFor();
+
+  await play(other, pact);
+  await advance(p => p === actor && p.prompt.kind === "chooseAction" && p.game.stack[0]?.identity.name === pact,
+    "opponent's spell interrupts the turn yield", { yielding: other });
+  assert.equal(actor.game.stack[1].id, trigger.id);
+  await stays(actor);
+  assert.equal(await cancel.count(), 0);
+  console.log("PASS turn yield continued through own Chrome Mox trigger and stopped on opposing Pact");
 }
 
 // Even when both responses are delegated, the public ETB must reach the stack

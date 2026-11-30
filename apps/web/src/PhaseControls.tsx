@@ -150,8 +150,8 @@ export function PhaseControls({ game, turnLabel, myTurn, online, stops, hold, to
       <label>Auto-pass mode<select value={settings.mode} onChange={event => setSettings({ ...settings, mode: event.target.value as PrioritySettings["mode"] })}>
         <option value="manual">Manual</option><option value="conservative">Conservative</option><option value="smart">Smart</option>
       </select></label>
-      <small>Manual retains every ordinary priority. Conservative passes when passing is the only action. Smart can also pass with only mana abilities. The after-casting preference applies to both automatic modes.</small>
-      {([["ignoreMana", "Pass with only mana abilities"], ["afterOwn", "Pass once after casting or activating"],
+      <small>Manual keeps ordinary priority. Conservative passes when passing is the only action. Smart can also pass with only mana abilities. Both automatic modes can pass on your own spells and abilities, including new ones during a yield.</small>
+      {([["ignoreMana", "Pass with only mana abilities"], ["afterOwn", "Pass when your spell or ability is on top"],
         ["stopOnNewStack", "Stop yielding for new stack objects"], ["retainStackPriority", "Keep priority to respond to stack objects"]] as const)
         .map(([key, label]) => <label key={key}><input type="checkbox" checked={settings[key]}
           onChange={event => setSettings({ ...settings, [key]: event.target.checked })} />{label}</label>)}

@@ -8,6 +8,7 @@ import forge.localinstance.properties.ForgePreferences.FPref;
 import forge.model.FModel;
 import java.io.BufferedReader;
 import java.io.BufferedWriter;
+import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -168,9 +169,15 @@ public final class NativeStartFailureRegressionTest {
         BufferedReader output = process.inputReader(StandardCharsets.UTF_8);
         try {
             JsonObject reset = call(input, output, "reset", "", 1);
-            check(reset.get("ok").getAsBoolean()
-                    && JsonParser.parseString(reset.get("result").getAsString()).getAsJsonObject()
-                    .get("adapterRevision").getAsInt() == NativeHost.ADAPTER_REVISION, "Stale adapter capability revision");
+            check(reset.get("ok").getAsBoolean(), "JSONL reset failed");
+            int reportedRevision = JsonParser.parseString(reset.get("result").getAsString()).getAsJsonObject()
+                    .get("adapterRevision").getAsInt();
+            try (var reader = new InputStreamReader(NativeHost.class.getResourceAsStream("diagnostic-symbols.json"),
+                    StandardCharsets.UTF_8)) {
+                String packagedId = JsonParser.parseReader(reader).getAsJsonObject().get("runtimeId").getAsString();
+                check(packagedId.equals(NativeHost.FORGE_COMMIT + "-adapter" + reportedRevision),
+                        "JSONL capabilities disagree with the packaged runtime ID");
+            }
             JsonObject broken = setup();
             player(broken, 1).getAsJsonArray("deck").set(6, unavailable("999991"));
             JsonObject rejected = call(input, output, "startGame", broken.toString(), 2);
