@@ -187,7 +187,7 @@ export function Board({ game, seat, prompt, locked, metadata, answer, back, tour
     priority && decision.supported && pass && stackController === game.prioritySeat;
   const attemptedOwnPass = useRef<number>(undefined);
   const yieldingOwnStack = ownStackPass && (locked || attemptedOwnPass.current !== decision.promptId);
-  const hidePass = yieldingOwnStack || (!priorityStops.hold && !priority && stackController === seat);
+  const hidePass = yieldingOwnStack || (!priorityStops.hold && (!priority || locked) && stackController === seat);
   const stopped = priorityStops.stops.has(`${turnSide}:${phase}`);
   const owner = game.players.find((player) => player.seat === seat);
   const opponent = game.players.find((player) => player.seat !== seat);
