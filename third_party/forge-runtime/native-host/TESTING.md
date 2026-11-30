@@ -369,7 +369,7 @@ native callback regression; Qt rendering is verified separately.
 ordering callbacks with two printings of the same card. Prompt identities must
 match the later hand and battlefield snapshots, while face-down and stale
 views retain their visibility boundary. The native `promos` variant also checks
-that registered prerelease and promo-pack copies retain their catalog identities through selection, reveal,
+that registered prerelease and promo-pack copies retain their catalog identities through selection,
 ordering, and actual moves from the library to the hand and battlefield.
 The Qt match-load regression separately uses distinct local images for two
 exact printings and a conflicting name-only cache entry. It checks prompt and
@@ -486,8 +486,15 @@ Delta and Thoughtseize scripts on constructed boards. Authorized looked-at cards
 and eligible choices must share one prompt; read-only submissions preserve the
 pending choice. Both delayed-reveal callback overloads retain the full private
 look without exposing unrelated identities or changing opponent/spectator
-projections. No-candidate looks and Thoughtseize against a land-only hand retain
-their standalone disclosure. These are bounded resolution checks, not full games.
+projections. Collected Company, Narset, Thoughtseize and Thought-Knot Seer each
+request one confirmation from the chooser when the relevant library or hand
+is empty or contains only ineligible cards. `NativeHandKnowledgeRegressionTest`
+checks that Goblin Guide and Gitaxian Probe disclose cards to each authorized
+recipient without interrupting play.
+Grisly Salvage and Relentless Pursuit also cover public library reveals. Their
+controller chooses from the revealed cards in one prompt. The other player sees
+the initial reveal and the resulting card, and neither seat sees the next card
+in the library.
 
 `NativeSynchronousConcedeRegressionTest` runs actual native openings and game
 loops, injecting a name/number menu through the existing start-game hook. Its

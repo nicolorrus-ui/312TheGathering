@@ -199,7 +199,15 @@ final class NativeDecisionController extends PlayerControllerHuman implements Re
 
     @Override public <T extends GameEntity> T chooseSingleEntityForEffect(FCollectionView<T> options, DelayedReveal reveal,
             SpellAbility ability, String title, boolean optional, Player target, Map<String, Object> params) {
-        return withChooseCardScope(ability, () -> super.chooseSingleEntityForEffect(options, reveal, ability, title, optional, target, params));
+        DelayedReveal staged = selectionLooks.remove(ability);
+        DelayedReveal shown = staged == null ? reveal : staged;
+        boolean selection = shown != null && (ability == null || ability.getApi() != ApiType.Dig
+                || NativeRevealChoice.includesSelection(ability));
+        if (selection && options.size() == 1 && !optional) {
+            return super.chooseEntitiesForEffect(options, 1, 1, shown, ability, title, target, params).getFirst();
+        }
+        return withChooseCardScope(ability, () -> duringRevealChoice(selection,
+                () -> super.chooseSingleEntityForEffect(options, shown, ability, title, optional, target, params)));
     }
 
     @Override public Card chooseSingleCardForZoneChange(ZoneType destination, List<ZoneType> origin, SpellAbility ability,
@@ -242,7 +250,15 @@ final class NativeDecisionController extends PlayerControllerHuman implements Re
             DelayedReveal reveal, SpellAbility ability, String title, Player targetedPlayer, Map<String, Object> params) {
         // Dig (e.g. Collected Company) asks for its primary destination's cards
         // through the generic entity picker. The remaining pile has its own order.
-        Supplier<List<T>> select = () -> super.chooseEntitiesForEffect(options, min, max, reveal, ability, title, targetedPlayer, params);
+        DelayedReveal staged = selectionLooks.remove(ability);
+        DelayedReveal shown = staged == null ? reveal : staged;
+        if (ability != null && ability.getApi() == ApiType.Dig && !NativeRevealChoice.includesSelection(ability)
+                && min == options.size() && max == min) {
+            if (shown != null) reveal(shown);
+            return new ArrayList<>(options);
+        }
+        Supplier<List<T>> select = () -> duringRevealChoice(shown != null,
+                () -> super.chooseEntitiesForEffect(options, min, max, shown, ability, title, targetedPlayer, params));
         return ability != null && ability.getApi() == ApiType.Dig &&
                 ZoneType.smartValueOf(ability.getParamOrDefault("DestinationZone", "Hand")) == ZoneType.Battlefield
                 ? selectBattlefieldBatch(select) : select.get();
@@ -250,6 +266,12 @@ final class NativeDecisionController extends PlayerControllerHuman implements Re
 
     @Override public CardCollectionView chooseCardsForEffect(CardCollectionView options, SpellAbility ability,
             String title, int min, int max, boolean optional, Map<String, Object> params) {
+        DelayedReveal looked = selectionLooks.remove(ability);
+        if (looked != null) {
+            int upper = Math.min(max, options.size());
+            int lower = optional ? 0 : Math.min(min, upper);
+            return new CardCollection(super.chooseEntitiesForEffect(options, lower, upper, looked, ability, title, null, params));
+        }
         if (handReveals.containsKey(ability) && ability.getApi() == ApiType.ChooseCard) {
             if (options.isEmpty()) {
                 finishRevealForChoice(ability);
@@ -283,12 +305,30 @@ final class NativeDecisionController extends PlayerControllerHuman implements Re
         return super.orderMoveToZoneList(cards, destination, source);
     }
 
+    private final Map<SpellAbility, DelayedReveal> selectionLooks = new java.util.IdentityHashMap<>();
+    private boolean confirmingReveal;
+    boolean revealingForChoice() { return confirmingReveal || receivingReveal != null || chosenHandCards.containsKey(revealingResult); }
+    private <T> T duringRevealChoice(boolean required, Supplier<T> action) {
+        boolean previous = confirmingReveal;
+        confirmingReveal |= required;
+        try { return action.get(); } finally { confirmingReveal = previous; }
+    }
+
+    @Override public void showEmptyRevealChoice(SpellAbility source) {
+        if (!NativeRevealChoice.includesSelection(source)) return;
+        duringRevealChoice(true, () -> { getGui().reveal(source.getHostCard().getName(), List.of()); return null; });
+    }
+
     private record HandReveal(CardCollection cards, forge.game.player.PlayerView owner, String message, boolean addSuffix) {}
     private SpellAbility receivingReveal;
     private SpellAbility revealingResult;
     private final Map<SpellAbility, List<HandReveal>> handReveals = new java.util.IdentityHashMap<>();
 
     @Override public void revealForChoice(SpellAbility choice, Runnable disclose) {
+        if (choice.getApi() == ApiType.Dig && !NativeRevealChoice.includesSelection(choice)) {
+            disclose.run();
+            return;
+        }
         SpellAbility previous = receivingReveal;
         receivingReveal = choice;
         try { disclose.run(); } finally { receivingReveal = previous; }
@@ -342,10 +382,17 @@ final class NativeDecisionController extends PlayerControllerHuman implements Re
 
     @Override public void finishRevealForChoice(SpellAbility choice) {
         chosenHandCards.remove(choice);
+        DelayedReveal looked = selectionLooks.remove(choice);
+        if (looked != null) duringRevealChoice(true, () -> { reveal(looked); return null; });
         List<HandReveal> hands = handReveals.remove(choice);
         if (hands != null) {
-            for (HandReveal known : hands)
-                super.reveal(known.cards(), ZoneType.Hand, known.owner(), known.message(), known.addSuffix());
+            for (HandReveal known : hands) {
+                duringRevealChoice(true, () -> {
+                    if (known.cards().isEmpty()) getGui().reveal(choice.getHostCard().getName(), List.of());
+                    else super.reveal(known.cards(), ZoneType.Hand, known.owner(), known.message(), known.addSuffix());
+                    return null;
+                });
+            }
         }
     }
 
@@ -354,15 +401,27 @@ final class NativeDecisionController extends PlayerControllerHuman implements Re
         Map<Integer, String> picked = chosenHandCards.get(revealingResult);
         if (zone == ZoneType.Exile && picked != null && !cards.isEmpty()
                 && cards.stream().allMatch(card -> !card.isFaceDown() && card.getName().equals(picked.get(card.getId())))) return;
+        if (zone == ZoneType.Hand) session.knowledge.sawHand(cards, getPlayer());
+        if (receivingReveal != null && (receivingReveal.getApi() == ApiType.Dig || receivingReveal.getApi() == ApiType.DigMultiple)) {
+            selectionLooks.put(receivingReveal, new DelayedReveal(cards, zone, owner, message));
+            return;
+        }
         if (zone == ZoneType.Hand) {
-            session.knowledge.sawHand(cards, getPlayer());
-            if (receivingReveal != null && !cards.isEmpty()) {
+            if (receivingReveal != null) {
                 handReveals.computeIfAbsent(receivingReveal, ignored -> new ArrayList<>())
                         .add(new HandReveal(new CardCollection(cards), owner, message, addSuffix));
                 return;
             }
         }
-        super.reveal(cards, zone, owner, message, addSuffix);
+        SpellAbility source = session.context.resolvingEffect();
+        if (cards.isEmpty() && (confirmingReveal || source != null && (source.getApi() == ApiType.RevealHand
+                || source.getApi() == ApiType.PeekAndReveal) && session.context.revealsForChoice())) {
+            // Upstream translates an empty disclosure into a plain text message.
+            // A chooser must still inspect and acknowledge the empty result.
+            getGui().reveal(message == null || message.isBlank() ? "No cards" : message, List.of());
+        } else {
+            super.reveal(cards, zone, owner, message, addSuffix);
+        }
     }
 
     @Override public void revealForDiscard(forge.game.card.CardCollectionView cards, Player owner) {

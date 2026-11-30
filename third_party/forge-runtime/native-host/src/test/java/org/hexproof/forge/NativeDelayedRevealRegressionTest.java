@@ -30,7 +30,11 @@ public final class NativeDelayedRevealRegressionTest {
                 prefs.setPref(FPref.UI_SELECT_FROM_CARD_DISPLAYS, false);
                 return null;
             });
-            for (String scenario : List.of("company", "single", "narset", "other-recipient", "fetch", "limited-fetch", "public-top-fetch", "continued-fetch", "multi-search", "discard", "no-discard", "no-choice", "public-visibility",
+            for (String scenario : List.of("company", "single", "only-eligible", "company-miss", "company-empty",
+                    "narset", "other-recipient", "narset-miss", "narset-empty",
+                    "salvage", "salvage-miss", "pursuit", "fact", "fact-empty",
+                    "fetch", "limited-fetch", "public-top-fetch", "continued-fetch", "multi-search",
+                    "discard", "no-discard", "empty-discard", "no-choice", "public-visibility",
                     "seer-empty", "seer-lands", "seer-one", "seer-many", "bat", "prevented", "arbiter", "dreams")) {
                 JsonObject config = JsonParser.parseString("{\"gameId\":\"delayed-reveal-test\",\"seed\":42,\"variant\":\"constructed\",\"startingLife\":20,\"players\":[{\"name\":\"Reveal A\",\"deck\":[{\"name\":\"Forest\"}]},{\"name\":\"Reveal B\",\"deck\":[{\"name\":\"Forest\"}]}]}").getAsJsonObject();
                 if (scenario.startsWith("seer-") || scenario.equals("bat") || scenario.equals("prevented") || scenario.equals("arbiter"))
@@ -42,11 +46,14 @@ public final class NativeDelayedRevealRegressionTest {
                     session.game.setStartingPlayer(owner);
                     session.game.getPhaseHandler().devModeSet(PhaseType.MAIN1, owner, false, 1);
                     switch (scenario) {
-                        case "company", "single" -> run(session, owner, scenario.equals("single"));
+                        case "company", "single", "only-eligible" -> run(session, owner, scenario);
                         case "narset", "other-recipient" -> narset(session, owner, scenario.equals("other-recipient"));
+                        case "fact", "fact-empty" -> factOrFiction(session, owner, scenario.equals("fact-empty"));
+                        case "salvage", "salvage-miss", "pursuit" -> publicDig(session, owner, scenario);
                         case "fetch", "limited-fetch", "public-top-fetch", "continued-fetch", "multi-search" -> fetch(session, owner, scenario);
-                        case "discard", "no-discard" -> discard(session, owner, scenario.equals("no-discard"));
+                        case "discard", "no-discard", "empty-discard" -> discard(session, owner, scenario);
                         case "no-choice" -> noChoice(session, owner);
+                        case "company-miss", "company-empty", "narset-miss", "narset-empty" -> noLibraryChoice(session, owner, scenario);
                         case "seer-empty", "seer-lands", "seer-one", "seer-many", "bat", "prevented" -> handExile(session, owner, scenario);
                         case "dreams" -> dreams(session, owner);
                         case "arbiter" -> arbiter(session, owner);
@@ -107,6 +114,7 @@ public final class NativeDelayedRevealRegressionTest {
                 require(new HashSet<>(shownNames(input)).equals(shown), "No-choice reveal lost cards " + scenario + " " + input + " expected " + shown);
                 return NativeSession.object("type", "revealCardsAcknowledged");
             }
+            require(revealChoice(input), "Hand picker omitted its Continue action");
             require(kind.equals("chooseCards") && eligibleCount > 0 && !prevented, "Unexpected hand choice " + scenario + ": " + input);
             checkCards(input, shown, legal);
             require(input.get("min").getAsInt() == (privateLook ? 0 : 1) && input.get("max").getAsInt() == 1,
@@ -120,12 +128,10 @@ public final class NativeDelayedRevealRegressionTest {
             if (!privateLook) rejectCard(session, null);
             return choose(privateLook ? null : bolt);
         });
-        List<String> expected = shown.isEmpty() ? List.of() : eligibleCount == 0 || prevented
+        List<String> expected = eligibleCount == 0 || prevented
                 ? List.of("revealCards") : List.of("chooseCards");
         require(chooserInputs.equals(expected), scenario + " had redundant or missing windows: " + chooserInputs);
-        if (shown.isEmpty()) require(session.snapshot(0).contains("viewerNotices") && !session.snapshot(-1).contains("viewerNotices"),
-                "Empty hand announcement missing or leaked into the spectator view");
-        require(thirdSeatInputs.size() == (!shown.isEmpty() && !privateLook && !prevented ? (eligibleCount > 0 ? 2 : 1) : 0),
+        require(thirdSeatInputs.size() == (!privateLook && !prevented ? (eligibleCount > 0 ? 2 : 1) : 0),
                 "Bystander lost or gained a reveal in " + scenario);
     }
 
@@ -183,7 +189,7 @@ public final class NativeDelayedRevealRegressionTest {
             String kind = input.get("type").getAsString();
             require(!input.toString().contains(hidden.getName()), "Arbiter leaked an unshown library card");
             if (seat.equals("player-0")) {
-                require(kind.equals("chooseFromSelection") && input.get("searchKind").getAsString().equals("name"),
+                require(kind.equals("chooseFromSelection") && revealChoice(input) && input.get("searchKind").getAsString().equals("name"),
                         "Arbiter chooser lost the searchable combined choice: " + input);
                 Set<String> shown = new HashSet<>(), legal = new HashSet<>();
                 require(input.getAsJsonObject("presentation").has("shownCards"), "Missing name picker disclosure: " + input);
@@ -234,7 +240,8 @@ public final class NativeDelayedRevealRegressionTest {
         require(!NativePublicVisibility.isPubliclyShown(second), "Casting exposed the new top before Forge's reveal");
     }
 
-    private static void run(NativeSession session, Player owner, boolean single) throws Exception {
+    private static void run(NativeSession session, Player owner, String scenario) throws Exception {
+        boolean single = !scenario.equals("company"), onlyEligible = scenario.equals("only-eligible");
         Card bears = card(session.game, owner, "Grizzly Bears", ZoneType.Library);
         Card elves = card(session.game, owner, "Llanowar Elves", ZoneType.Library);
         Card bolt = card(session.game, owner, "Lightning Bolt", ZoneType.Library);
@@ -257,7 +264,7 @@ public final class NativeDelayedRevealRegressionTest {
         drive(session, owner, () -> {
             if (single) {
                 Card chosen = owner.getController().chooseSingleEntityForEffect(
-                        new CardCollection(List.of(bears, elves)),
+                        new CardCollection(onlyEligible ? List.of(bears) : List.of(bears, elves)),
                         new DelayedReveal(topSix, ZoneType.Library, owner.getView()),
                         ability, "Choose one of the eligible creatures", false, owner, null);
                 require(chosen == bears, "Native single-choice callback changed the explicit selection");
@@ -289,8 +296,8 @@ public final class NativeDelayedRevealRegressionTest {
                     "Private delayed reveal assigned the wrong deciding player");
             int decision = decisions.getAndIncrement();
             if (decision == 0) {
-                require(type.equals("chooseCards"), "Private look must be part of the choice without an acknowledgement");
-                checkCards(input, lookedNames, Set.of("Grizzly Bears", "Llanowar Elves"));
+                require(type.equals("chooseCards") && revealChoice(input), "Private look and choice must share a Continue action");
+                checkCards(input, lookedNames, onlyEligible ? Set.of("Grizzly Bears") : Set.of("Grizzly Bears", "Llanowar Elves"));
                 require(shownNames(input).equals(topSix.stream().map(Card::getName).toList()),
                         "Looking at top cards reordered a non-search choice");
                 rejectCard(session, forest);
@@ -334,6 +341,7 @@ public final class NativeDelayedRevealRegressionTest {
             require(!input.toString().contains("Primeval Titan"), "Narset disclosed a fifth card");
             if (stage == 1) {
                 require(decider.equals("player-0") && input.get("type").getAsString().equals("chooseCards"), "Wrong Narset choice");
+                if (!otherRecipient) require(revealChoice(input), "Narset did not combine the private look with Continue");
                 Set<String> eligible = Set.of("Ponder", "Lightning Bolt");
                 checkCards(input, otherRecipient ? eligible : Set.of("Island", "Ponder", "Grizzly Bears", "Lightning Bolt"), eligible);
                 rejectCard(session, library.getFirst());
@@ -358,6 +366,86 @@ public final class NativeDelayedRevealRegressionTest {
         }
         require(names.equals(expected), "Combined choice changed the authorized disclosure: " + names);
         require(selectable.equals(eligible), "Combined choice changed legal candidates: " + selectable);
+    }
+
+    private static void factOrFiction(NativeSession session, Player owner, boolean empty) throws Exception {
+        Card source = card(session.game, owner, "Fact or Fiction", ZoneType.Stack);
+        List<Card> library = new ArrayList<>();
+        if (!empty) for (String name : List.of("Forest", "Ponder", "Grizzly Bears", "Lightning Bolt"))
+            library.add(card(session.game, owner, name, ZoneType.Library));
+        owner.getZone(ZoneType.Library).setCards(library);
+        SpellAbility ability = source.getSpellAbilities().getFirst();
+        ability.setActivatingPlayer(owner);
+        AtomicInteger decisions = new AtomicInteger();
+        drive(session, owner, () -> AbilityUtils.resolve(ability), input -> {
+            int step = decisions.getAndIncrement();
+            String seat = JsonParser.parseString(session.prompt(0)).getAsJsonObject().get("decidingPlayerId").getAsString();
+            require(step < 2, "Duplicate Fact or Fiction prompt: " + input);
+            if (empty) {
+                require(seat.equals("player-" + step) && input.get("type").getAsString().equals("revealCards")
+                        && input.getAsJsonArray("cards").isEmpty(), "Missing empty public confirmation");
+                return NativeSession.object("type", "revealCardsAcknowledged");
+            }
+            require(seat.equals(step == 0 ? "player-1" : "player-0")
+                    && input.get("type").getAsString().equals("chooseCards") && revealChoice(input),
+                    "Fact or Fiction did not combine the reveal with the relevant decision: " + input);
+            JsonArray ids = new JsonArray();
+            if (step == 0) {
+                require(shownNames(input).equals(library.stream().map(Card::getName).toList()), "Incomplete public split");
+                ids.add(NativeSession.cardId(library.get(0)));
+                ids.add(NativeSession.cardId(library.get(1)));
+            } else {
+                // Click a card in the second pile as a player would in the card picker.
+                ids.add(NativeSession.cardId(library.get(3)));
+            }
+            JsonObject output = NativeSession.object("type", "chooseCardsDecision");
+            output.add("chosenCardIds", ids);
+            return output;
+        });
+        require(decisions.get() == 2, "Missing Fact or Fiction recipient");
+        if (!empty) require(owner.getCardsIn(ZoneType.Hand).containsAll(library.subList(2, 4))
+                && owner.getCardsIn(ZoneType.Graveyard).containsAll(library.subList(0, 2)), "Wrong pile was applied");
+    }
+
+    private static void publicDig(NativeSession session, Player owner, String scenario) throws Exception {
+        boolean multiple = scenario.equals("pursuit");
+        boolean miss = scenario.equals("salvage-miss");
+        Card source = card(session.game, owner, multiple ? "Relentless Pursuit" : "Grisly Salvage", ZoneType.Stack);
+        List<String> seen = new ArrayList<>(List.of("Lightning Bolt", miss ? "Doom Blade" : "Grizzly Bears", "Ponder", "Shock"));
+        if (!multiple) seen.add("Duress");
+        List<Card> library = new ArrayList<>();
+        for (String name : seen) library.add(card(session.game, owner, name, ZoneType.Library));
+        Card below = card(session.game, owner, "Primeval Titan", ZoneType.Library);
+        library.add(below);
+        owner.getZone(ZoneType.Library).setCards(library);
+        SpellAbility ability = source.getSpellAbilities().getFirst();
+        ability.setActivatingPlayer(owner);
+        AtomicInteger decisions = new AtomicInteger();
+        drive(session, owner, () -> {
+            AbilityUtils.resolve(ability);
+            require(owner.getCardsIn(ZoneType.Hand).stream().map(Card::getName).toList()
+                    .equals(miss ? List.of() : List.of("Grizzly Bears")), "Public dig moved the wrong cards to hand");
+            require(owner.getCardsIn(ZoneType.Graveyard).size() == seen.size() - (miss ? 0 : 1)
+                    && owner.getCardsIn(ZoneType.Library).getFirst() == below, "Public dig moved the wrong remaining cards");
+        }, input -> {
+            int stage = decisions.getAndIncrement();
+            String type = input.get("type").getAsString();
+            String seat = JsonParser.parseString(session.prompt(0)).getAsJsonObject().get("decidingPlayerId").getAsString();
+            require(!input.toString().contains(below.getName()), "Public dig disclosed the next library card");
+            if (stage == 1) {
+                require(seat.equals("player-0"), "Public dig choice sent to the wrong seat: " + input);
+                if (!miss) {
+                    require(type.equals("chooseCards") && revealChoice(input), "Public reveal and choice were split: " + input);
+                    checkCards(input, Set.copyOf(seen), Set.of("Grizzly Bears"));
+                    rejectCard(session, library.getFirst());
+                    return choose(library.get(1));
+                }
+            } else require(seat.equals("player-1"), "Unexpected additional chooser prompt: " + input);
+            List<String> disclosed = stage < 2 ? seen : List.of("Grizzly Bears");
+            require(type.equals("revealCards") && shownNames(input).equals(disclosed), "Wrong public disclosure: " + input);
+            return NativeSession.object("type", "revealCardsAcknowledged");
+        });
+        require(decisions.get() == (miss ? 2 : 3), "Duplicate or missing public dig decision: " + scenario);
     }
 
     private static JsonObject choose(Card card) {
@@ -449,9 +537,10 @@ public final class NativeDelayedRevealRegressionTest {
         require(decisions.get() == 1, "Search should need only one choice");
     }
 
-    private static void discard(NativeSession session, Player owner, boolean noChoice) throws Exception {
+    private static void discard(NativeSession session, Player owner, String scenario) throws Exception {
         Player opponent = session.game.getPlayers().get(1);
-        Card land = card(session.game, opponent, "Forest", ZoneType.Hand);
+        boolean noChoice = !scenario.equals("discard");
+        Card land = scenario.equals("empty-discard") ? null : card(session.game, opponent, "Forest", ZoneType.Hand);
         Card chosen = noChoice ? null : card(session.game, opponent, "Grizzly Bears", ZoneType.Hand);
         Card hidden = card(session.game, opponent, "Primeval Titan", ZoneType.Library);
         Card source = card(session.game, owner, "Thoughtseize", ZoneType.Hand);
@@ -461,14 +550,14 @@ public final class NativeDelayedRevealRegressionTest {
         AtomicInteger decisions = new AtomicInteger();
         drive(session, owner, () -> {
             AbilityUtils.resolve(ability);
-            require(land.isInZone(ZoneType.Hand), "Thoughtseize discarded a land");
+            require(land == null || land.isInZone(ZoneType.Hand), "Thoughtseize discarded a land");
             if (!noChoice) require(chosen.isInZone(ZoneType.Graveyard), "Thoughtseize ignored the selected nonland");
             require(owner.getLife() == 18, "Thoughtseize failed to finish resolving");
         }, input -> {
             int decision = decisions.getAndIncrement();
             require(!input.toString().contains(hidden.getName()), "Thoughtseize disclosed the library");
             if (decision == 0 && !noChoice) {
-                require(input.get("type").getAsString().equals("chooseCards"), "Thoughtseize required a separate hand reveal");
+                require(input.get("type").getAsString().equals("chooseCards") && revealChoice(input), "Thoughtseize required a separate hand reveal");
                 checkCards(input, Set.of("Forest", "Grizzly Bears"), Set.of("Grizzly Bears"));
                 String publicView = session.snapshot(-1);
                 require(publicView.contains("\"" + NativeSession.cardId(chosen) + "\"")
@@ -481,10 +570,39 @@ public final class NativeDelayedRevealRegressionTest {
                 return choose(chosen);
             }
             require(input.get("type").getAsString().equals("revealCards"), "Standalone disclosure was lost");
-            require(input.getAsJsonArray("cards").size() == 1, "Disclosure included extra cards");
+            require(input.getAsJsonArray("cards").size() == (land == null ? 0 : 1), "Disclosure included extra cards");
             return NativeSession.object("type", "revealCardsAcknowledged");
         });
         require(decisions.get() == (noChoice ? 1 : 2), "Thoughtseize disclosure/choice count changed");
+    }
+
+    private static boolean revealChoice(JsonObject input) {
+        return input.has("revealChoice") && input.get("revealChoice").getAsBoolean();
+    }
+
+    private static void noLibraryChoice(NativeSession session, Player owner, String scenario) throws Exception {
+        boolean company = scenario.startsWith("company");
+        boolean empty = scenario.endsWith("empty");
+        Card source = card(session.game, owner, company ? "Collected Company" : "Narset, Parter of Veils",
+                company ? ZoneType.Stack : ZoneType.Battlefield);
+        List<Card> library = empty ? List.of() : List.of(card(session.game, owner, "Forest", ZoneType.Library));
+        owner.getZone(ZoneType.Library).setCards(library);
+        SpellAbility ability = source.getSpellAbilities().stream()
+                .filter(sa -> sa.getApi() == forge.game.ability.ApiType.Dig).findFirst().orElseThrow();
+        ability.setActivatingPlayer(owner);
+        AtomicInteger decisions = new AtomicInteger();
+        drive(session, owner, () -> {
+            AbilityUtils.resolve(ability);
+            require(new ArrayList<>(owner.getCardsIn(ZoneType.Library)).equals(library), "Failed look changed library contents");
+        }, input -> {
+            require(input.get("type").getAsString().equals("revealCards"), "Missing read-only choice: " + scenario + " " + input);
+            require(shownNames(input).equals(empty ? List.of() : List.of("Forest")), "Read-only choice showed the wrong cards");
+            require(JsonParser.parseString(session.prompt(0)).getAsJsonObject().get("decidingPlayerId").getAsString().equals("player-0"),
+                    "Private library prompt sent to another player");
+            decisions.incrementAndGet();
+            return NativeSession.object("type", "revealCardsAcknowledged");
+        });
+        require(decisions.get() == 1, scenario + " must ask for one acknowledgement");
     }
 
     private static void noChoice(NativeSession session, Player owner) throws Exception {

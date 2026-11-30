@@ -26,6 +26,13 @@ final class NativeExecution implements ThreadUtil.ExecutionContext, ComputerUtil
     private final ScheduledThreadPoolExecutor delayed;
     private final Map<String, AtomicInteger> ids = new ConcurrentHashMap<>();
     private final Map<String, Object> caches = new ConcurrentHashMap<>();
+    // A reveal may be sent to a different seat from the player making the choice.
+    // Keep its originating Forge instruction across nested sub-ability resolution.
+    private final ThreadLocal<SpellAbility> resolvingEffect = new ThreadLocal<>();
+    final NativePeekChoices peekChoices = new NativePeekChoices();
+    SpellAbility resolvingEffect() { return resolvingEffect.get(); }
+    boolean revealsForChoice() { return NativeRevealChoice.includesSelection(resolvingEffect.get()); }
+    boolean selectingFromDisclosure() { return NativeRevealChoice.selectingDisclosedCards(resolvingEffect.get()); }
     private volatile Random random;
     private volatile boolean closed;
     private volatile Thread edtThread;
@@ -113,8 +120,20 @@ final class NativeExecution implements ThreadUtil.ExecutionContext, ComputerUtil
         return delayed.schedule(() -> run(action, "delayed_callback", inherited), milliseconds, TimeUnit.MILLISECONDS);
     }
     @Override public void diagnostic(String stage, Object source, Runnable action) {
-        diagnostics.run(stage, source instanceof forge.game.spellability.SpellAbility ability ? ability : null,
-                () -> { action.run(); return null; });
+        SpellAbility ability = source instanceof SpellAbility sa ? sa : null;
+        boolean effect = "effect".equals(stage) && ability != null;
+        SpellAbility previous = resolvingEffect.get();
+        if (effect) resolvingEffect.set(ability);
+        try {
+            diagnostics.run(stage, ability, () -> {
+                if (effect) peekChoices.resolve(ability, action); else action.run();
+                return null;
+            });
+        } finally {
+            if (effect) {
+                if (previous == null) resolvingEffect.remove(); else resolvingEffect.set(previous);
+            }
+        }
     }
     private void run(Runnable action, String stage, List<JsonObject> inherited) {
         if (closed) { cancel(action); return; }

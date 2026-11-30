@@ -49,7 +49,7 @@ final class NativeOrdering {
         }
         List<?> selected = min == total && max == total && revealed.isEmpty() ? candidates
                 : select(session, owner, title, min, max, candidates, revealed);
-        if (orderSelected)
+        if (orderSelected && !NativePeekChoices.choosingPiles(session.context.resolvingEffect()))
             selected = reorder(session, owner, title, selected, revealed, candidates.stream().allMatch(CardView.class::isInstance));
         return new IGuiGame.OrderResult<>(selected, false);
     }
@@ -81,6 +81,7 @@ final class NativeOrdering {
         if (candidates.isEmpty()) return List.of();
         boolean cardsOnly = candidates.stream().allMatch(CardView.class::isInstance);
         JsonObject input = input(cardsOnly ? "chooseCards" : "chooseFromSelection", title);
+        if (!revealed.isEmpty() || cardsOnly && session.context.selectingFromDisclosure()) input.addProperty("revealChoice", true);
         JsonArray choices = new JsonArray();
         Map<String, Object> cards = new LinkedHashMap<>();
         NativePromptCard presentation = new NativePromptCard(session, owner);
@@ -93,9 +94,15 @@ final class NativeOrdering {
                 choices.add(presentation.scalarOption(candidate, label(owner, candidate), false, false, revealed));
             }
         }
+        if (!cardsOnly && !revealed.isEmpty()) {
+            JsonArray shown = new JsonArray();
+            for (CardView card : revealed) shown.add(presentation.describe(card));
+            input.getAsJsonObject("presentation").add("shownCards", shown);
+        }
         input.add(cardsOnly ? "cards" : "options", cardsOnly ? presentation.withRevealed(choices, revealed) : choices);
         input.addProperty(cardsOnly ? "min" : "minTotal", min);
         input.addProperty(cardsOnly ? "max" : "maxTotal", max);
+        session.context.peekChoices.merge(session.context.resolvingEffect(), owner, input);
         return session.ask(owner, input, raw -> {
             requireType(raw, cardsOnly ? "chooseCardsDecision" : "selectionDecision");
             JsonArray selected = raw.getAsJsonArray(cardsOnly ? "chosenCardIds" : "chosenIndices");
