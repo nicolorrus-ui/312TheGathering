@@ -3,6 +3,7 @@
 @import "./tokens.css";
 
 :root {
+  --preview-art-width: min(260px, 28vw, 52dvh);
   font: 400 1rem/1.5 var(--font-body);
   color: var(--text);
   background: var(--ink);
@@ -97,7 +98,10 @@ label { display: grid; gap: .35rem; color: var(--muted); font-size: .875rem; }
   gap: clamp(.4rem, .9vw, .85rem); background: var(--ink);
 }
 .table {
-  --stack-width: clamp(57px, 6.2vw, 88px);
+  --stack-width: calc(var(--preview-art-width) * .7);
+  --stack-edge: clamp(17px, 1.75vw, 24px);
+  --stack-pile-width: min(max(var(--stack-width), 44%),
+    calc(var(--stack-width) + min(3, var(--stack-overlap-count)) * var(--stack-edge)));
   position: relative; display: grid; min-width: 0;
   grid-template:
     "opponent top-hand tools" auto
@@ -140,8 +144,7 @@ label { display: grid; gap: .35rem; color: var(--muted); font-size: .875rem; }
 .battlefield { min-width: 0; padding: .42rem clamp(.55rem, 3.4vw, 3rem); display: grid; align-content: space-evenly; gap: .4rem; }
 .battlefield.away { grid-area: away; }
 .battlefield.home { grid-area: home; }
-.table:has(.stack) .battlefield { padding-inline-end: calc(var(--stack-width) + 1.25rem); }
-.table:has(.stack > :nth-child(2)) .battlefield { padding-inline-end: calc(min(44%, var(--dock-width)) + 1.25rem); }
+.table:has(.stack-position[data-collapsed="false"]) .battlefield { padding-inline-end: calc(var(--stack-pile-width) + 1.25rem); }
 .permanents { display: flex; flex-wrap: wrap; min-height: 0; align-items: center; justify-content: center; gap: .55rem; }
 .permanents:empty { display: none; }
 .center-line { grid-area: divide; display: flex; align-items: center; gap: .6rem; min-height: 32px; margin-inline: .82rem; font-size: .75rem; }
@@ -150,18 +153,29 @@ label { display: grid; gap: .35rem; color: var(--muted); font-size: .875rem; }
 .waiting { max-width: 80%; border: 1px solid var(--line); border-radius: 20px; padding: .22rem .7rem; background: var(--surface); color: var(--muted); text-align: center; overflow-wrap: anywhere; }
 .waiting[data-decision="true"] { color: var(--amber); border-color: var(--amber); }
 .stack-position {
-  --stack-edge: clamp(17px, 1.75vw, 24px);
+  --stack-inset: clamp(.3rem, 1vw, .85rem);
+  --stack-toggle-size: 1.75rem;
   position: sticky; z-index: 2; top: 50dvh; grid-area: 1 / 1 / -1 / -1; align-self: start; justify-self: end;
-  width: min(calc(var(--stack-width) + var(--stack-overlap-count) * var(--stack-edge)), 44%, var(--dock-width));
-  margin-right: clamp(.3rem, 1vw, .85rem); transform: translateY(-50%); pointer-events: none;
+  width: var(--stack-pile-width);
+  margin-right: var(--stack-inset); transform: translateY(-50%); pointer-events: none;
   transition: width .22s ease-out;
 }
+.stack-toggle {
+  position: absolute; bottom: calc(100% + .35rem); right: calc((var(--stack-width) - var(--stack-toggle-size)) / 2);
+  width: var(--stack-toggle-size); height: var(--stack-toggle-size); min-height: 0;
+  display: grid; place-items: center; padding: 0; line-height: 1; pointer-events: auto;
+  transition: right .22s ease-out;
+}
+.stack-position[data-collapsed="true"] .stack-toggle { right: calc(0px - var(--stack-inset)); }
+.stack-clip { overflow: clip; }
 .stack {
   /* The scroll origin and the next spell to resolve are both at the right edge. */
   display: grid; grid-template-columns: minmax(0, 1fr); direction: rtl; isolation: isolate;
   overflow-x: auto; overflow-y: hidden; overscroll-behavior-x: contain; scrollbar-width: none;
   scroll-behavior: smooth; overflow-anchor: none; pointer-events: auto;
+  transition: transform .22s ease-out;
 }
+.stack[inert] { transform: translateX(100%); pointer-events: none; }
 .stack::before {
   /* Keep the scroll extent stable while the older cards slide into position. */
   content: ""; grid-area: 1 / 1; justify-self: start; pointer-events: none;
@@ -170,9 +184,13 @@ label { display: grid; gap: .35rem; color: var(--muted); font-size: .875rem; }
 .stack button {
   grid-area: 1 / 1; position: relative; justify-self: start; direction: ltr;
   margin-right: calc(var(--stack-depth) * var(--stack-edge)); width: var(--stack-width);
-  aspect-ratio: 63 / 88; min-height: 0; overflow: hidden; border: 1px solid var(--surface);
+  aspect-ratio: 63 / 88; min-height: 0; overflow: hidden; border: 0 solid var(--surface);
   border-radius: 5px; padding: 0; text-align: center; background: var(--raised);
   transition: margin-right .22s ease-out, border-color .15s ease-out; animation: stack-appear .16s ease-out;
+}
+.stack button::after {
+  content: ""; position: absolute; inset: 0; border: 1px solid; border-color: inherit;
+  border-radius: inherit; pointer-events: none;
 }
 @keyframes stack-appear { from { opacity: 0; } to { opacity: 1; } }
 .stack button[data-actionable="true"] { border-color: var(--teal); }
@@ -186,9 +204,12 @@ label { display: grid; gap: .35rem; color: var(--muted); font-size: .875rem; }
   background: var(--backdrop); pointer-events: none;
 }
 .stack button[data-actionable="true"] .stack-edge { color: var(--teal); }
-@media (pointer: coarse) { .stack-position { --stack-edge: 25px; } }
+@media (pointer: coarse) {
+  .table { --stack-edge: 25px; }
+  .stack-position { --stack-toggle-size: 2.25rem; }
+}
 @media (prefers-reduced-motion: reduce) {
-  .stack-position, .stack button { transition: none; animation: none; }
+  .stack-position, .stack-toggle, .stack, .stack button { transition: none; animation: none; }
   .stack { scroll-behavior: auto; }
 }
 .card-movements { position: fixed; z-index: 5; inset: 0; pointer-events: none; overflow: hidden; }
@@ -376,7 +397,7 @@ label { display: grid; gap: .35rem; color: var(--muted); font-size: .875rem; }
 .preview-card-image { display: block; margin: .35rem auto .65rem; width: min(100%, 235px); border-radius: 8px; }
 .card-hover-preview {
   position: fixed; inset: 50% auto auto clamp(.45rem, 1.5vw, 1.35rem); transform: translateY(-50%);
-  z-index: 6; pointer-events: none; width: min(260px, 28vw, 52dvh); aspect-ratio: 1 / 1.39;
+  z-index: 6; pointer-events: none; width: var(--preview-art-width); aspect-ratio: 63 / 88;
   display: grid; place-items: center; padding: .55rem; text-align: center; overflow-wrap: anywhere;
   background: var(--raised); border-radius: 4.5%;
 }

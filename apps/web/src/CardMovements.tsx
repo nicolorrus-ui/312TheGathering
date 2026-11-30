@@ -69,7 +69,7 @@ function scene(table: HTMLElement, game: Snapshot, focus: Set<string>, pending?:
   const projections = new Map<string, Anchor>();
   for (const element of table.querySelectorAll<HTMLElement>("[data-motion-zone], [data-card-id], [data-stack-id]")) {
     const { motionZone, seat, cardId, stackId } = element.dataset;
-    if (!motionZone && !focus.has(stackId || cardId || "")) continue;
+    if (!motionZone && (!focus.has(stackId || cardId || "") || (stackId && element.closest("[inert]")))) continue;
     const rect = element.getBoundingClientRect();
     if (!rect.width) continue;
     if (motionZone) {

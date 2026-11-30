@@ -26,9 +26,11 @@ async function verifyStackPile(page, update, send, events) {
   const newest = { ...spell, id: "stack-6", identity: { name: "Counterspell" }, text: "Counter target spell." };
   const push = (stack) => update({ ...empty(), stack });
   const inspect = page.getByRole("region", { name: "Card preview" });
+  const collapse = page.getByRole("button", { name: "Collapse stack", exact: true });
+  const expand = page.getByRole("button", { name: "Expand stack", exact: true });
   const settle = () => pile.evaluate(async (stack) => {
     await new Promise(requestAnimationFrame);
-    await Promise.allSettled(stack.parentElement.getAnimations({ subtree: true }).map((animation) => animation.finished));
+    await Promise.allSettled(stack.closest(".stack-position").getAnimations({ subtree: true }).map((animation) => animation.finished));
   });
   const edge = async (id) => {
     const rect = await object(id).boundingBox();
@@ -62,10 +64,37 @@ async function verifyStackPile(page, update, send, events) {
       [Math.max(front.x, back.x) + overlap / 2, front.y + front.height / 2]);
     assert.equal(hit, newest.id, "the newest object must cover older spells and abilities");
     await page.mouse.move(...await edge(middle.id));
-    await page.locator('.card-hover-preview img[src*="name=prodigal+sorcerer"]').waitFor();
+    const preview = page.locator('.card-hover-preview img[src*="name=prodigal+sorcerer"]');
+    await preview.waitFor();
+    const previewArt = await preview.boundingBox();
+    const stackArt = await object(middle.id).locator(".stack-card-image").boundingBox();
+    for (const dimension of ["width", "height"]) {
+      assert.ok(Math.abs(stackArt[dimension] - previewArt[dimension] * .7) < 2,
+        `stack art ${dimension} (${stackArt[dimension]}) should be 70% of the hover preview (${previewArt[dimension]})`);
+    }
     await page.mouse.click(...await edge(middle.id));
     await inspect.getByText(middle.text, { exact: true }).waitFor();
     await inspect.getByRole("button", { name: "Close" }).click();
+
+    const toggle = await collapse.boundingBox();
+    assert.ok(toggle.y + toggle.height <= front.y + 1, "the toggle sits above the stack");
+    assert.equal((await collapse.innerText()).trim(), ">");
+    await collapse.click();
+    await expand.waitFor();
+    assert.equal((await expand.innerText()).trim(), "<");
+    assert.equal(await expand.getAttribute("aria-expanded"), "false");
+    assert.equal(await pile.count(), 0, "collapsed cards must leave the accessibility tree");
+    const hitAfterCollapse = await page.evaluate(([x, y]) => document.elementFromPoint(x, y)?.closest("[data-stack-id]")?.dataset.stackId,
+      point(front));
+    assert.equal(hitAfterCollapse, undefined, "a collapsed stack must release its hit area");
+    push([middle, spell]);
+    await page.locator('[data-stack-id="stack-6"]').waitFor({ state: "detached" });
+    assert.equal(await expand.count(), 1, "resolving the top object keeps the stack collapsed");
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    if (width === 390) await expand.click();
+    else await expand.press("Enter");
+    await object(middle.id).waitFor();
+    await settle();
 
     const target = { kind: "spell", objectId: spell.id, responseId: "target:0", label: spell.identity.name };
     send("rules.prompt", { roomId, gameId: empty().gameId, promptId, pending: true, supported: true,
@@ -119,8 +148,13 @@ async function verifyStackPile(page, update, send, events) {
   const topCenter = point(await object(newest.id).boundingBox());
   assert.equal(await page.evaluate(([x, y]) => document.elementFromPoint(x, y)?.closest("[data-stack-id]")?.dataset.stackId,
     topCenter), newest.id, "a new spell should be in front and visible after scrolling deep into the stack");
+  await collapse.click();
+  push([]);
+  await expand.waitFor({ state: "detached" });
+  assert.equal(await collapse.count(), 0, "an empty stack has no toggle");
   push([spell]);
   await object(spell.id).waitFor();
+  assert.equal(await collapse.getAttribute("aria-expanded"), "true");
   await settle();
 }
 

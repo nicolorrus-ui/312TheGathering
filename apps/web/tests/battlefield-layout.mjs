@@ -58,6 +58,7 @@ try {
     const r = e.getBoundingClientRect(); return [r.x, r.y, r.width, r.height];
   });
   await piece("hidden").getByRole("button", { name: "Face-down permanent" }).waitFor();
+  assert((await piece("land").getByRole("button").boundingBox()).width >= 80, "readable desktop permanents");
   assert.deepEqual(await rows(home), groups);
   assert.deepEqual(await rows(page.locator(".battlefield.away")), groups.toReversed());
   assert.deepEqual(await ids("creatures"), ["animate", "host", "aura", "hidden"]);
@@ -119,9 +120,27 @@ try {
   assert.deepEqual(await ids("creatures"), ["arrival", "hidden"]);
   await page.setViewportSize({ width: 390, height: 844 });
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+  send("rules.prompt", { roomId, gameId, promptId: ++promptId, kind: "chooseBoardTargets", pending: true, supported: true,
+    title: "Choose targets", minSelections: 1, maxSelections: 2, choices: [], options: [], cards: [], contextCards: [],
+    targets: [{ kind: "card", objectId: "land", responseId: "island" }, { kind: "player", seat: 1, responseId: "opponent" }] });
+  const island = piece("land").locator("button[data-actionable=true]");
+  await island.click();
+  const cardRect = await island.boundingBox(), fieldRect = await home.boundingBox();
+  assert(cardRect.width >= 60 && cardRect.y >= fieldRect.y && cardRect.y + cardRect.height <= fieldRect.y + fieldRect.height + 1,
+    "the complete selected permanent fits in the scrolled mobile battlefield");
+  assert(await home.evaluate(e => e.scrollTop > 0), "the bottom resource row scrolls into reach");
+  await page.getByRole("button", { name: "Target Bob" }).click();
+  await page.getByRole("button", { name: "Confirm", exact: true }).click({ trial: true });
+  send("rules.prompt", { roomId, gameId, promptId, pending: false });
   away = [];
   snapshot();
   await page.locator(".battlefield.away .field-row").first().waitFor({ state: "detached" });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  mine = [land, utility];
+  snapshot();
+  await piece("hidden").waitFor({ state: "detached" });
+  assert(await home.evaluate(e => e.scrollHeight <= e.clientHeight + 1),
+    "two developed rows fit beside an empty opposing battlefield");
   assert(!outbound.includes("rules.respond"));
   assert.deepEqual(errors, []);
   console.log("PASS mirrored battlefield groups, real attachment IDs, stable tapping and selection geometry, scoped layout controls, mobile width");

@@ -384,7 +384,8 @@ export function Board({ game, seat, prompt, locked, rejectedAutomation = false, 
     undoAction(option) || !option.cardId && option.kind !== "pass" && option.responseId !== "$pass-stack") : [];
 
   return <main ref={boardRef} className="duel" {...cardDrag.clickGuard}>
-    <section className="table" aria-label="Duel table" data-drag-active={Boolean(activeDrag && playOptions(activeDrag).length)}>
+    <section className="table" aria-label="Duel table" data-drag-active={Boolean(activeDrag && playOptions(activeDrag).length)}
+      style={{ "--stack-overlap-count": Math.max(0, stack.length - 1) } as CSSProperties}>
       <div className="player-info opponent-info">{showPlayer(opponent, false)}</div>
       <section data-motion-zone="hand" data-seat={opponent.seat} className="hand opponent-hand revealed-hand"
         aria-label={`${spectating ? opponent.name + "'s" : "Opponent"} hand, ${opponentHandCount} cards`}>
