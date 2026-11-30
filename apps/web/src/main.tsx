@@ -269,7 +269,16 @@ function PlayerApp() {
         if (name.trim()) session.enter(name);
       }}><label>Player name<input required autoFocus maxLength={64} value={name} onChange={(event) => setName(event.target.value)} /></label>
         <button className="primary" type="submit">Enter club</button>
-        <a className="watch-link" href="?watch">Watch live</a></form></section>
+        <a className="watch-link" href="?watch">Watch live</a></form>
+        <section className="login-credits" aria-labelledby="login-credits-title">
+          <h3 id="login-credits-title">Credits</h3>
+          <dl lang="zh-CN">
+            <dt>ChatGPT</dt><dd>所有代码工作</dd>
+            <dt>NicoLurrus</dt><dd>粘贴复制提示词</dd>
+            <dt>Siannodel</dt><dd>ChatGPT 账号</dd>
+          </dl>
+        </section>
+      </section>
     </main> : session.resuming && !session.room ? <main className="shell"><p role="status">Reconnecting to your duel…</p></main>
       : sideboard && session.metadata ? <main className="shell"><Sideboard metadata={session.metadata} session={session} /></main>
       : matchSection && session.game && session.seat !== undefined ? <Board key={session.game.gameId} game={session.game}
