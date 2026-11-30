@@ -221,6 +221,15 @@ try {
     assert.ok(pile.x > table.x + table.width / 2 && Math.abs(point(pile)[1] - page.viewportSize().height / 2) < 2);
     assert.ok(image.width >= 40 && image.height > image.width, "stack should show a portrait thumbnail");
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    if (width === 390) {
+      const action = page.locator(".priority-actions .primary");
+      await action.evaluate(button => button.scrollIntoView({ block: "center" }));
+      const [control, stack] = await Promise.all([action.boundingBox(), tray.boundingBox()]);
+      assert.ok(stack.y + stack.height <= control.y || control.y + control.height <= stack.y ||
+        stack.x + stack.width <= control.x || control.x + control.width <= stack.x,
+        "scrolling to the priority button keeps it clear of the stack");
+      await page.evaluate(() => window.scrollTo(0, 0));
+    }
   }
   await page.setViewportSize({ width: 1440, height: 960 });
   await page.locator(".table").evaluate((el) => { el.style.minHeight = "1650px"; window.scrollTo(0, 420); });

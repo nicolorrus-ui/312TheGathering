@@ -152,20 +152,30 @@ label { display: grid; gap: .35rem; color: var(--muted); font-size: .875rem; }
 .center-line::after { scale: -1 1; }
 .waiting { max-width: 80%; border: 1px solid var(--line); border-radius: 20px; padding: .22rem .7rem; background: var(--surface); color: var(--muted); text-align: center; overflow-wrap: anywhere; }
 .waiting[data-decision="true"] { color: var(--amber); border-color: var(--amber); }
+.stack-track {
+  /* Constrain the sticky pile to the battlefield when the hands and action dock scroll into view. */
+  grid-area: away-start / 1 / home-end / -1; z-index: 2; align-self: stretch; pointer-events: none;
+}
 .stack-position {
   --stack-inset: clamp(.3rem, 1vw, .85rem);
   --stack-toggle-size: 1.75rem;
-  position: sticky; z-index: 2; top: 50dvh; grid-area: 1 / 1 / -1 / -1; align-self: start; justify-self: end;
+  position: sticky; top: 50dvh;
   width: var(--stack-pile-width);
-  margin-right: var(--stack-inset); transform: translateY(-50%); pointer-events: none;
+  margin-left: auto; margin-right: var(--stack-inset); pointer-events: none;
   transition: width .22s ease-out;
 }
+.stack-position[data-collapsed] {
+  --stack-headroom: calc(var(--stack-toggle-size) + .35rem);
+  top: calc(50dvh - var(--stack-width) * 44 / 63 - var(--stack-headroom));
+  padding-block-start: var(--stack-headroom);
+}
 .stack-toggle {
-  position: absolute; bottom: calc(100% + .35rem); right: calc((var(--stack-width) - var(--stack-toggle-size)) / 2);
-  width: var(--stack-toggle-size); height: var(--stack-toggle-size); min-height: 0;
+  position: absolute; top: 0; right: calc((var(--stack-width) - var(--stack-toggle-size)) / 2);
+  width: var(--stack-toggle-size); height: var(--stack-toggle-size);
   display: grid; place-items: center; padding: 0; line-height: 1; pointer-events: auto;
   transition: right .22s ease-out;
 }
+#root .stack-toggle { min-height: 0; }
 .stack-position[data-collapsed="true"] .stack-toggle { right: calc(0px - var(--stack-inset)); }
 .stack-clip { overflow: clip; }
 .stack {

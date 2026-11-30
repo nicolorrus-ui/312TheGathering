@@ -436,8 +436,10 @@ export function Board({ game, seat, prompt, locked, rejectedAutomation = false, 
           visibleObjectIds={disclosedObjects}
           renderCard={(card, external, exiting) => showCard(card, external?.zone ?? "hand", { inArc: true, external, exiting })} />}
       </section>
-      <SpellStack objects={stack} targets={locked || decision?.kind !== "chooseBoardTargets" ? undefined : decision.targets} targetIds={targetIds} max={decision?.maxSelections ?? 0}
-        hoverCard={hoverCard} toggleTarget={toggleTarget} inspect={(id) => { setOpenedZone(undefined); setReviewId(id); }} />
+      <div className="stack-track">
+        <SpellStack objects={stack} targets={locked || decision?.kind !== "chooseBoardTargets" ? undefined : decision.targets} targetIds={targetIds} max={decision?.maxSelections ?? 0}
+          hoverCard={hoverCard} toggleTarget={toggleTarget} inspect={(id) => { setOpenedZone(undefined); setReviewId(id); }} />
+      </div>
       <CardMovements key={`${game.roomId}:${game.gameId}:${seat}:${spectating}`} game={game} online={online} pending={pendingCast} locked={locked} prompt={decision} />
       {!spectating && <div className="action-dock">
         {decision && !priority && !payment && !attackPrompt && !blockPrompt && !confirmation && !manaPrompt && !boardChoice && <Decision key={`${decision.gameId}:${decision.promptId}`} prompt={decision}
