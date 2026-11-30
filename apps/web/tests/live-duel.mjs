@@ -178,10 +178,11 @@ async function verifyTable(peer) {
   assert.equal(await theirs.getAttribute("aria-pressed"), "true");
   await mine.click();
   const hold = page.getByRole("switch", { name: "Hold priority" });
-  await hold.click();
-  await until(() => peer.priorityPreferences?.hold === true, "hold enabled for Forge");
+  assert.equal(await hold.getAttribute("aria-checked"), "true");
   await hold.click();
   await until(() => peer.priorityPreferences?.hold === false, "hold disabled for Forge");
+  await hold.click();
+  await until(() => peer.priorityPreferences?.hold === true, "hold enabled for Forge");
   if (verifyMobileImages || verifyImages) {
     const art = page.locator(".own-hand img.table-card-image").first();
     await verifyImage(art);

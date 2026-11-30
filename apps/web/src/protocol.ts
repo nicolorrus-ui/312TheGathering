@@ -30,7 +30,7 @@ export type Snapshot = {
   roomId: string; gameId: string; turn: number; step: string; activeSeat: number; prioritySeat: number;
   players: Player[]; zones: Zone[]; stack: StackObject[]; gameOver: boolean; winnerSeat?: number;
   promptFollows?: boolean; cardMoves?: CardMove[]; pendingCast?: PendingCast;
-  externalPlayables?: ExternalPlayable[];
+  externalPlayables?: ExternalPlayable[]; transientStack?: StackObject[];
   viewerNotices?: { id: number; turn: number; text: string }[];
 };
 export type Option = { responseId: string; kind: string; label: string; cardId?: string };

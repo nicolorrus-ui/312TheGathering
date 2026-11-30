@@ -132,6 +132,10 @@ Press **Space** to use the current confirmation, such as **Pass priority**,
 the mouse, Space confirms that selection. If you Tab to a different button,
 Space activates the focused button. You can type normally in search fields.
 
+**Hold priority** starts on. Tap and release **Ctrl** by itself, or click
+the switch in the phase track, to toggle it. The browser remembers your
+choice when you reconnect to the same room in that tab.
+
 Press **E** or choose **Auto-pass → Until end step** to pass priority through
 the rest of the current turn up to the end step. This works on either player's
 turn, including while waiting for the opponent. You still make required
@@ -147,9 +151,11 @@ If it offers a choice of outputs, select the symbol or combination above the
 source. Each usable type of floating mana has one button. Click a symbol to spend
 one mana of that type. **Undo** appears when Forge can reverse the most recent
 payment choice.
-After you cast a spell or activate an ability that uses the stack, priority
-passes to the opponent. Turn on **Hold priority** to respond to your own action.
-You can still respond when an opponent's spell or ability goes on top of it.
+With **Hold priority** off, the game passes for you when you receive priority
+with your own spell, activated ability or triggered ability on top of the
+stack. Your opponent gets their usual response window. Forge resolves the top
+object when both players pass. You still choose targets, pay costs and make
+decisions during resolution. Turn the switch on to respond to your own object.
 Auto Pay first tries to leave enough
 mana to cast the most spells from your remaining hand together. Ties favor
 access to more colors, then sources that cost less life to use later. The
@@ -160,6 +166,9 @@ centered vertically. The newest object is on the right and covers the older obje
 to its left. Hover over an exposed edge to preview an older object. Scroll
 horizontally to reach objects deeper in the stack. When Forge offers an
 on-board target, that edge can also be clicked to select it.
+An ability travels from its source to its stack thumbnail. For example,
+when a permanent enters, its triggered ability starts at its battlefield
+position and the permanent stays in place.
 As a spell leaves the stack, its card moves
 to the zone Forge selected. A hidden destination uses a card back. The browser
 honors the system's reduced-motion preference.

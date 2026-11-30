@@ -80,7 +80,7 @@ function PlayerChip({ player, zone, zones, active, target, selected, selectTarge
   active: boolean; attack?: AttackControl; target?: boolean; selected?: boolean; selectTarget: () => void; selectZone?: (zone: Zone) => void;
 }) {
   return <div className="player-chip">
-    <button type="button" className="player-life" data-attack-state={attack?.state} data-actionable={Boolean(target)} data-active={active}
+    <button type="button" className="player-life" data-motion-zone="player" data-seat={player.seat} data-attack-state={attack?.state} data-actionable={Boolean(target)} data-active={active}
       onClick={selectTarget} disabled={!target} aria-label={`Target ${player.name}`} aria-description={`${player.life} life`}
       aria-pressed={target ? selected : undefined}>
       <span className="monogram" aria-hidden="true">{player.name.slice(0, 1).toUpperCase()}</span>
@@ -180,6 +180,14 @@ export function Board({ game, seat, prompt, locked, metadata, answer, back, tour
     online && !game.gameOver && (beforeEnd || (phase === "endOfTurn" && (!hasPriority || locked)));
   const priorityStops = usePriorityStops(game.roomId, online && !game.gameOver, sendPriority, !spectating,
     yieldingToEnd ? `${turnSide}:end` : undefined);
+  const stackController = game.stack[0]?.controllerSeat;
+  // A controller taking another player's turn receives that player's private
+  // prompt. The relevant seat for the stack comparison is Forge's priority seat.
+  const ownStackPass = !priorityStops.hold && online && !game.gameOver && game.promptFollows &&
+    priority && decision.supported && pass && stackController === game.prioritySeat;
+  const attemptedOwnPass = useRef<number>(undefined);
+  const yieldingOwnStack = ownStackPass && (locked || attemptedOwnPass.current !== decision.promptId);
+  const hidePass = yieldingOwnStack || (!priorityStops.hold && !priority && stackController === seat);
   const stopped = priorityStops.stops.has(`${turnSide}:${phase}`);
   const owner = game.players.find((player) => player.seat === seat);
   const opponent = game.players.find((player) => player.seat !== seat);
@@ -187,6 +195,17 @@ export function Board({ game, seat, prompt, locked, metadata, answer, back, tour
   const attacks = useAttackDeclaration(attackPrompt, opponent?.seat);
   const autoPassCurrent = online && !game.gameOver && !priorityStops.hold && autoPass?.turn === game.turn &&
     (autoPass.until === "end" ? yieldingToEnd : autoPass.step === game.step || (autoPass.until === "turn" && !stopped));
+
+  useEffect(() => {
+    // The hub normally handles this before publishing a prompt. A prompt that
+    // was already published when Hold changed (or after a bounded auto-pass
+    // batch) still needs its own ordinary response.
+    if (!ownStackPass) attemptedOwnPass.current = undefined;
+    else if (!locked && !cardInMotion && attemptedOwnPass.current !== decision.promptId) {
+      attemptedOwnPass.current = decision.promptId;
+      answer(decision, { responseId: pass.responseId });
+    }
+  }, [answer, cardInMotion, decision, locked, ownStackPass, pass]);
 
   useEffect(() => {
     if (autoPass && !autoPassCurrent) setAutoPass(undefined);
@@ -204,11 +223,11 @@ export function Board({ game, seat, prompt, locked, metadata, answer, back, tour
   useEffect(() => {
     // Only send a currently published ordinary-priority response. Every
     // mandatory or specialized decision remains with the player.
-    if (!locked && !cardInMotion && autoPassCurrent && canAutoPass && decision?.supported && decision.kind === "chooseAction" && pass) {
+    if (!ownStackPass && !locked && !cardInMotion && autoPassCurrent && canAutoPass && decision?.supported && decision.kind === "chooseAction" && pass) {
       const timer = setTimeout(() => answer(decision, { responseId: pass.responseId }), 220);
       return () => clearTimeout(timer);
     }
-  }, [answer, cardInMotion, autoPassCurrent, canAutoPass, decision, locked, pass]);
+  }, [answer, cardInMotion, autoPassCurrent, canAutoPass, decision, locked, ownStackPass, pass]);
 
   if (!owner || !opponent) return <main className="shell"><p>Waiting for both seats.</p></main>;
   const allPermanents = game.zones.filter((zone) => zone.zone === "battlefield").flatMap((zone) => zone.cards ?? []);
@@ -456,12 +475,12 @@ export function Board({ game, seat, prompt, locked, metadata, answer, back, tour
                 <button type="button" aria-keyshortcuts="E" title="Until end step (E)" disabled={!canYieldToEnd}
                   onClick={() => setAutoPass({ until: "end", turn: game.turn, activeSeat: game.activeSeat })}>Until end step</button>
               </div></details>}
-            {stackPass && <button type="button" onClick={() => respond({ responseId: "$pass-stack" })}>Pass until stack resolves</button>}
+            {stackPass && !hidePass && <button type="button" onClick={() => respond({ responseId: "$pass-stack" })}>Pass until stack resolves</button>}
             {game.gameOver && metadata?.result?.matchFinished ? <button className="primary" type="button" onClick={back}>
               {tournamentTable ? "Return to tournament" : "Return to room"}
             </button> : autoPay ? <button type="button" className="primary" aria-keyshortcuts="Space"
               onClick={() => respond({ responseId: autoPay.responseId })}>Auto Pay</button> :
-              !payment && <button type="button" className="primary" aria-keyshortcuts="Space" title="Pass priority (Space)" disabled={!priority || !pass}
+              !payment && !hidePass && <button type="button" className="primary" aria-keyshortcuts="Space" title="Pass priority (Space)" disabled={!priority || !pass}
                 onClick={() => pass && respond({ responseId: pass.responseId })}>Pass priority</button>}
           </>}
         </fieldset>
@@ -469,7 +488,7 @@ export function Board({ game, seat, prompt, locked, metadata, answer, back, tour
     </section>
     {manaPrompt && <ManaChoiceMenu key={`${manaPrompt.gameId}:${manaPrompt.promptId}`} prompt={manaPrompt}
       anchor={manaAnchor.current} locked={locked} submit={respond} />}
-    <PhaseControls game={game} turnLabel={turnLabel} myTurn={myTurn} {...priorityStops}
+    <PhaseControls game={game} turnLabel={turnLabel} myTurn={myTurn} online={online} {...priorityStops}
       spectatorNames={spectating ? [owner.name, opponent.name] : undefined} />
     {activeDrag && dragView && <div ref={cardDrag.floating} className="floating-hand-card" aria-hidden="true">
       <CardSurface card={dragView} {...surfaceProps(projection(activeDrag), !playOptions(activeDrag).length)} />

@@ -31,10 +31,10 @@ async function duel(spectator = false) {
     route.onMessage((raw) => {
       const { type, payload } = JSON.parse(raw);
       if (type === "rules.respond") { responses.push(payload); events.emit("response"); }
-      if (type === "rules.priority") preferences.push(payload);
+      if (type === "rules.priority") { preferences.push(payload); events.emit("preference"); }
       if (type === "session.hello") {
         send("session.welcome", { roomId: room.roomId, seat: spectator ? null : 0, role: spectator ? "spectator" : "player",
-          resumeToken: "shortcut-seat", forgeRulesAvailable: true });
+          resumeToken: "shortcut-seat", resumed: Boolean(payload.resumeToken), forgeRulesAvailable: true });
       }
       if (type === (spectator ? "room.join" : "session.hello")) {
         if (spectator) send("room.joined", { roomId: room.roomId, role: "spectator" });
@@ -69,7 +69,13 @@ async function duel(spectator = false) {
     assert.deepEqual(responses.slice(start), []);
   };
   const close = async () => { assert.deepEqual(errors, []); await page.close(); };
-  return { page, prompt, snapshot, button, press, answer, silent, close, preferences };
+  const hold = page.getByRole("switch", { name: "Hold priority" });
+  const checkHold = async (expected) => {
+    await page.getByRole("switch", { name: "Hold priority", checked: expected }).waitFor();
+    if (preferences.at(-1)?.hold !== expected) await once(events, "preference", { signal: AbortSignal.timeout(5000) });
+    assert.equal(preferences.at(-1).hold, expected);
+  };
+  return { page, prompt, snapshot, button, press, answer, silent, close, preferences, hold, checkHold };
 }
 
 async function confirmShortcuts() {
@@ -118,12 +124,11 @@ async function confirmShortcuts() {
 }
 
 async function endStepShortcut() {
-  const { page, prompt, snapshot, button, press, answer, silent, close, preferences } = await duel();
+  const { page, prompt, snapshot, button, press, answer, silent, close, preferences, hold, checkHold } = await duel();
   const pass = { responseId: "$pass" };
   await prompt("auto-pass");
   await button("Pass priority").waitFor();
-  const hold = page.getByRole("switch", { name: "Hold priority" });
-  await hold.click();
+  await checkHold(true);
   await silent(() => press("e"));
   await hold.click();
   const endStop = button("My turn · End step stop");
@@ -185,11 +190,72 @@ async function endStepShortcut() {
   await close();
 }
 
+async function holdShortcut() {
+  const { page, prompt, snapshot, button, press, answer, silent, close, preferences, hold, checkHold } = await duel();
+  await checkHold(true);
+  const initialCount = preferences.length;
+  for (const chord of ["Control+c", "Control+ArrowRight", "Shift+Control"]) await press(chord);
+  await page.keyboard.down("Control");
+  await page.mouse.click(1, 1);
+  await page.keyboard.up("Control");
+  await page.keyboard.down("Control");
+  await page.evaluate(() => window.dispatchEvent(new Event("blur")));
+  await page.keyboard.up("Control");
+  await prompt("card-name");
+  const input = page.getByRole("searchbox", { name: "Card name" });
+  await input.focus();
+  await press("Control");
+  await checkHold(true);
+  assert.equal(preferences.length, initialCount);
+  await input.evaluate(el => el.blur());
+  await page.keyboard.down("Control");
+  await page.keyboard.down("Control");
+  await checkHold(true);
+  await page.keyboard.up("Control");
+  await checkHold(false);
+  assert.equal(preferences.length, initialCount + 1);
+  preferences.length = 0;
+  await page.reload();
+  await checkHold(false);
+  await hold.click();
+  await checkHold(true);
+
+  const stack = controllerSeat => [{ id: "top", controllerSeat, text: "Triggered ability" }];
+  snapshot({ stack: stack(0) });
+  await prompt("auto-pass");
+  await button("Pass priority").waitFor();
+  await answer(() => press("Control"), { responseId: "$pass" });
+  await checkHold(false);
+  assert.equal(await button("Pass priority").count(), 0);
+  assert.equal(await button("Pass until stack resolves").count(), 0);
+  // The opponent is choosing a response to our object.
+  snapshot({ prioritySeat: 1, stack: stack(0) });
+  await hold.evaluate(el => el.blur()); // Space on a focused switch toggles the switch natively.
+  await silent(() => press("Space"));
+  await checkHold(false);
+  assert.equal(await button("Pass priority").count(), 0);
+  // Their response on top restores our normal decision.
+  snapshot({ stack: [...stack(1), ...stack(0)] });
+  await prompt("auto-pass");
+  await button("Pass priority").waitFor();
+  await answer(() => press("Space"), { responseId: "$pass" });
+  snapshot({ stack: stack(0) });
+  await silent(async () => { await prompt("replacement"); await button("Pay").waitFor(); });
+  await answer(() => press("Space"), { responseId: "$submit", choiceIds: ["choice:1"] });
+  // An already-published ordinary priority decision can belong to the player
+  // whose turn we control. Use the acting priority seat in the snapshot.
+  snapshot({ stack: stack(1), prioritySeat: 1 });
+  await answer(() => prompt("auto-pass"), { responseId: "$pass" });
+  await close();
+}
+
 try {
   await confirmShortcuts();
+  await holdShortcut();
   await endStepShortcut();
   const viewer = await duel(true);
-  await viewer.silent(async () => { await viewer.prompt("auto-pass"); await viewer.press("Space"); await viewer.press("e"); });
+  await viewer.silent(async () => { await viewer.prompt("auto-pass"); await viewer.press("Space"); await viewer.press("e"); await viewer.press("Control"); });
+  assert.deepEqual(viewer.preferences, []);
   await viewer.close();
-  console.log("PASS duel keyboard confirmation, end-step passing, input and spectator guards.");
+  console.log("PASS duel confirmation, end-step passing, Hold priority toggling, own-stack passing, reconnect and input guards.");
 } finally { await browser.close(); }
