@@ -7,6 +7,7 @@ import { readFile } from "node:fs/promises";
 import { setTimeout as delay } from "node:timers/promises";
 import { chromium } from "playwright-core";
 import { game, metadata, room } from "./design-cases.mjs";
+import { checkStopMigration } from "./priority-stop-migration.mjs";
 
 const url = process.env.CLUB_TEST_URL ?? "http://127.0.0.1:57320";
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM ?? "/usr/bin/chromium",
@@ -14,8 +15,8 @@ const browser = await chromium.launch({ executablePath: process.env.CHROMIUM ?? 
 const fixture = async (name) => JSON.parse(await readFile(new URL(
   "../../../testdata/protocol/v3/rules-prompt-" + name + ".json", import.meta.url), "utf8")).payload;
 
-async function duel(spectator = false) {
-  const page = await browser.newPage();
+async function duel(spectator = false, storageState) {
+  const page = await browser.newPage({ storageState });
   const responses = [], preferences = [], errors = [];
   const events = new EventEmitter();
   let socket, latestRequest, promptId = 0, publication = 0;
@@ -148,7 +149,7 @@ async function confirmShortcuts() {
 }
 
 async function endStepShortcut() {
-  const { page, prompt, snapshot, button, press, answer, silent, close, preferences, hold, checkHold } = await duel();
+  const { page, prompt, snapshot, button, press, answer, silent, reject, close, preferences, hold, checkHold } = await duel();
   const pass = { responseId: "$pass" };
   await prompt("auto-pass");
   await button("Pass priority").waitFor();
@@ -185,9 +186,32 @@ async function endStepShortcut() {
   await answer(() => press("Space"), pass);
   await silent(async () => { snapshot(); await prompt("auto-pass"); });
   await answer(() => press("t"), pass);
+  const target = { responseId: "target:0", kind: "player", label: "Alex", seat: 0 };
+  const forced = { responseId: "$submit", targetIds: [target.responseId] };
+  const forceTarget = async (overrides) => {
+    snapshot(overrides);
+    await prompt("board-targets", { targets: [target], maxSelections: 1, cancellable: false, forcedResponse: forced });
+  };
+  await answer(() => forceTarget(), forced);
+  await answer(async () => { snapshot(); await prompt("auto-pass", { priorityActions: "other" }); }, pass);
   await silent(async () => { snapshot(); await prompt("replacement"); });
+  assert.equal(await button("Cancel auto-pass").count(), 0, "an actual manual choice ends the yield");
   await answer(() => press("Space"), { responseId: "$submit", choiceIds: ["choice:1"] });
-  await silent(async () => { snapshot(); await prompt("auto-pass", { priorityActions: "none" }); });
+  await answer(async () => { snapshot(); await prompt("auto-pass", { priorityActions: "none" }); }, pass);
+  await silent(async () => { snapshot(); await prompt("auto-pass", { priorityActions: "other" }); });
+  await answer(() => press("t"), pass);
+  // The choice and a new stack object can appear in a single publication. The
+  // player answers the choice first and must still have a chance to respond.
+  await silent(async () => { snapshot({ stack: stack("response") }); await prompt("replacement"); });
+  await answer(() => press("Space"), { responseId: "$submit", choiceIds: ["choice:1"] });
+  await silent(async () => { snapshot({ stack: stack("response") }); await prompt("auto-pass", { priorityActions: "none" }); });
+  await answer(() => press("t"), pass);
+  const newStack = { stack: stack("another-response") };
+  await answer(() => forceTarget(newStack), forced);
+  await silent(() => reject());
+  assert.equal(await button("Cancel auto-pass").count(), 0, "a rejected automatic choice revokes the yield");
+  await answer(() => button("Target " + game.players[0].name).click(), forced);
+  await silent(async () => { snapshot(newStack); await prompt("auto-pass", { priorityActions: "none" }); });
   await answer(() => press("Space"), pass);
   await close();
 }
@@ -312,6 +336,7 @@ async function holdShortcut() {
 }
 
 try {
+  await checkStopMigration(duel, url);
   await confirmShortcuts();
   await holdShortcut();
   await endStepShortcut();

@@ -8,7 +8,13 @@ import "./priority-controls.css";
 
 const sides = [["own", "My turn", "Me"], ["other", "Opponent's turn", "Opp."]] as const;
 const stopKeys = phases.flatMap(([phase]) => sides.map(([side]) => `${side}:${phase}`));
-const storageKey = "hexproof-club.priority.v1";
+// Earlier clients wrote these 20 stops even when the player never touched the rail.
+const previousDefaultStops = [
+  "upkeep", "main1", "combatBegin", "combatDeclareAttackers", "combatDeclareBlockers",
+  "combatFirstStrikeDamage", "combatDamage", "combatEnd", "main2", "endOfTurn",
+].flatMap(phase => sides.map(([side]) => `${side}:${phase}`));
+const legacyStorageKey = "hexproof-club.priority.v1";
+const stopsStorageKey = "hexproof-club.priority.v2";
 const settingsKey = "312TheGathering.prioritySettings";
 
 function readSettings(): PrioritySettings {
@@ -22,19 +28,37 @@ function readSettings(): PrioritySettings {
   return settings;
 }
 
-function readStops() {
+function validStops(saved: unknown) {
+  return new Set(Array.isArray(saved) ? stopKeys.filter(key => saved.includes(key)) : []);
+}
+
+function readStopPreferences() {
   try {
-    const saved: unknown = JSON.parse(localStorage.getItem(storageKey) ?? "null");
-    if (Array.isArray(saved)) return new Set(stopKeys.filter((key) => saved.includes(key)));
+    const current = localStorage.getItem(stopsStorageKey);
+    if (current !== null) {
+      const saved = JSON.parse(current);
+      return { stops: validStops(saved?.stops), canRestorePrevious: saved?.canRestorePrevious === true };
+    }
+    const legacy: unknown = JSON.parse(localStorage.getItem(legacyStorageKey) ?? "null");
+    const stops = validStops(legacy);
+    const matchesPreset = Array.isArray(legacy) && legacy.length === previousDefaultStops.length &&
+      previousDefaultStops.every(key => stops.has(key));
+    return { stops: matchesPreset ? new Set<string>() : stops, canRestorePrevious: matchesPreset };
   } catch {
     // A browser can block storage. Use in-memory preferences in that case.
   }
-  return new Set<string>();
+  return { stops: new Set<string>(), canRestorePrevious: false };
+}
+
+function toggleKey(stops: Set<string>, key: string) {
+  const next = new Set(stops);
+  if (!next.delete(key)) next.add(key);
+  return next;
 }
 
 export function usePriorityStops(roomId: string, online: boolean, sendPriority: (preference: RulesPriority) => void,
   enabled: boolean) {
-  const [stops, setStops] = useState(readStops);
+  const [{ stops, canRestorePrevious }, setStopPreferences] = useState(readStopPreferences);
   const [temporary, setTemporary] = useState(new Set<string>());
   const [oneShot, setOneShot] = useState(false);
   const [settings, setSettings] = useState(readSettings);
@@ -42,15 +66,17 @@ export function usePriorityStops(roomId: string, online: boolean, sendPriority: 
     if (enabled) try { localStorage.setItem(settingsKey, JSON.stringify(settings)); } catch { /* Storage can be disabled. */ }
   }, [settings, enabled]);
   useEffect(() => { if (!online) setTemporary(new Set()); }, [online]);
-  const holdKey = `${storageKey}.hold:${roomId}`;
+  const holdKey = `${legacyStorageKey}.hold:${roomId}`;
   const [hold, setHold] = useState(() => {
     try { return sessionStorage.getItem(holdKey) !== "false"; } catch { return true; }
   });
 
   useEffect(() => {
     if (!enabled) return;
-    try { localStorage.setItem(storageKey, JSON.stringify([...stops])); } catch { /* Storage can be disabled. */ }
-  }, [enabled, stops]);
+    try {
+      localStorage.setItem(stopsStorageKey, JSON.stringify({ stops: [...stops], canRestorePrevious }));
+    } catch { /* Storage can be disabled. */ }
+  }, [enabled, stops, canRestorePrevious]);
   useEffect(() => {
     if (!enabled) return;
     try { sessionStorage.setItem(holdKey, String(hold)); } catch { /* Storage can be disabled. */ }
@@ -62,23 +88,32 @@ export function usePriorityStops(roomId: string, online: boolean, sendPriority: 
   }, [enabled, roomId, online, hold, stops, sendPriority]);
 
   function toggleStop(key: string) {
-    (oneShot ? setTemporary : setStops)((old) => {
-      const next = new Set(old);
-      if (next.has(key)) next.delete(key);
-      else next.add(key);
-      return next;
-    });
+    if (oneShot) setTemporary(old => toggleKey(old, key));
+    else setStopPreferences(old => ({ ...old, stops: toggleKey(old.stops, key) }));
+  }
+
+  function finishStopMigration(choice: "restore" | "keep") {
+    setStopPreferences(old => ({
+      stops: choice === "restore" ? new Set([...old.stops, ...previousDefaultStops]) : old.stops,
+      canRestorePrevious: false,
+    }));
+  }
+
+  function clearPermanentStops() {
+    setStopPreferences(old => ({ ...old, stops: new Set() }));
   }
 
   const consume = useCallback((key: string) => {
     setTemporary(old => { const next = new Set(old); next.delete(key); return next; });
   }, []);
-  return { stops, hold, toggleStop, setHold, temporary, consume, oneShot, setOneShot, settings, setSettings };
+  return { stops, canRestorePrevious, finishStopMigration, clearPermanentStops, hold, toggleStop, setHold,
+    temporary, consume, oneShot, setOneShot, settings, setSettings };
 }
 
 type RailSettings = ReturnType<typeof usePriorityStops>;
 export function PhaseControls({ game, turnLabel, myTurn, online, stops, hold, toggleStop, setHold,
-  temporary, oneShot, setOneShot, settings, setSettings, spectatorNames }: RailSettings & {
+  temporary, oneShot, setOneShot, settings, setSettings, canRestorePrevious, finishStopMigration, clearPermanentStops,
+  spectatorNames }: RailSettings & {
   game: Snapshot; turnLabel: string; myTurn: boolean; online: boolean; spectatorNames?: [string, string];
 }) {
   const step = stepOf(game);
@@ -103,7 +138,15 @@ export function PhaseControls({ game, turnLabel, myTurn, online, stops, hold, to
       aria-keyshortcuts="Control" title="Toggle hold priority (Ctrl)" disabled={Boolean(spectatorNames) || !online || game.gameOver}
       onClick={() => setHold(!hold)}>Hold priority</button>
     {!spectatorNames && !hold && <small className="priority-mode">{settings.mode === "manual" ? "Manual priority" : settings.mode === "smart" ? "Smart auto-pass" : "Conservative auto-pass"}</small>}
-    {!spectatorNames && <details className="priority-settings"><summary>Priority settings</summary><section>
+    {!spectatorNames && <details className="priority-settings"><summary>
+      <span>Priority settings</span>
+      {canRestorePrevious && <small>Old phase stops cleared</small>}
+    </summary><section>
+      {canRestorePrevious && <>
+        <small>Your previous settings matched the old preset of 20 phase stops. Restore it to add those stops to your current selection.</small>
+        <button type="button" onClick={() => finishStopMigration("restore")}>Restore previous phase stops</button>
+        <button type="button" onClick={() => finishStopMigration("keep")}>Keep current stops</button>
+      </>}
       <label>Auto-pass mode<select value={settings.mode} onChange={event => setSettings({ ...settings, mode: event.target.value as PrioritySettings["mode"] })}>
         <option value="manual">Manual</option><option value="conservative">Conservative</option><option value="smart">Smart</option>
       </select></label>
@@ -115,6 +158,7 @@ export function PhaseControls({ game, turnLabel, myTurn, online, stops, hold, to
       <label>Phase rail clicks set<select value={oneShot ? "once" : "permanent"} onChange={event => setOneShot(event.target.value === "once")}>
         <option value="permanent">Permanent stops</option><option value="once">One-time stops</option>
       </select></label>
+      <button type="button" disabled={stops.size === 0} onClick={clearPermanentStops}>Clear permanent stops</button>
     </section></details>}
   </aside>;
 }

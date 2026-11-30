@@ -274,32 +274,46 @@ export async function checkUniqueChoices(ctx) {
 
 export async function checkTriggerMemory(ctx) {
   const { button, seats, watch } = ctx;
-  const { advance, play, progress } = controls(ctx);
+  const { advance, play, progress, setManual, arm } = controls(ctx);
   const actor = await firstMainSequence(ctx, ["Mox Pearl", "Mox Pearl", "Soul Warden", "Ajani's Welcome"]);
   await play(actor, "Memnite");
-  await advance(p => p === actor && p.prompt.kind === "reorder", "simultaneous triggered abilities");
+  await advance(p => p === actor && isPriority(p) && p.game.stack[0]?.identity?.name === "Memnite", "Memnite on stack");
+  await setManual(actor);
+  await arm(actor, "t");
+  await advance(p => p === actor && p.prompt.kind === "reorder", "simultaneous triggered abilities", { yielding: actor });
   const q = actor.prompt;
   assert.equal(q.orderKind, "triggers");
   assert.equal(q.orderControllerSeat, actor.seat);
   assert(q.orderContext && q.orderItems.every(o => o.sourceId && o.triggerKey));
   const list = actor.page.getByRole("list", { name: "Effect or card order" });
+  await list.waitFor();
+  assert.equal(await button(actor, "Cancel auto-pass").count(), 0, "manual trigger ordering ends the turn yield");
   await list.getByRole("button").first().press("End");
   await actor.page.getByLabel("Use this order").selectOption("game");
+  const settings = actor.page.getByText("Priority settings", { exact: true });
+  await settings.click();
+  await actor.page.getByLabel("Auto-pass mode").selectOption("smart");
+  await settings.click();
   const ordered = Array.from(q.orderItems).reverse(), expected = ordered.map(o => o.name);
   await button(actor, "Confirm").click();
   const hasBoth = p => p === actor && isPriority(p) && p.game.stack.length === 2;
-  await advance(hasBoth, "submitted resolution order");
-  const checkOrder = async label => {
-    assert.deepEqual(actor.game.stack.map(s => s.identity.name), expected, label);
-    const nextId = actor.game.stack[1].id;
-    await progress(actor);
+  const other = await advance(p => p !== actor && isPriority(p) && p.game.stack.length === 2,
+    "Smart passes ordinary priority after manual trigger order", { yielding: actor });
+  const first = actor.priorityHistory.find(p => p.id > q.promptId);
+  assert(first && ["none", "manaOnly"].includes(first.actions) && !first.afterOwn);
+  assert(actor.responses.some(r => r.promptId === first.id && r.responseId === "$pass"));
+  await setManual(actor);
+  const checkOrder = async (label, current) => {
+    assert.deepEqual(current.game.stack.map(s => s.identity.name), expected, label);
+    const nextId = current.game.stack[1].id;
+    await progress(current);
     await advance(p => p === actor && isPriority(p) && p.game.stack.length === 1 &&
       p.game.stack[0].id === nextId, "last trigger remains on stack");
     assert.equal(actor.game.stack[0].identity.name, expected[1]);
     await progress(actor);
     await advance(p => p === actor && isPriority(p) && !p.game.stack.length, "both triggers resolved");
   };
-  await checkOrder("top of stack resolves first");
+  await checkOrder("top of stack resolves first", other);
   await play(actor, "Memnite");
   await advance(hasBoth, "remembered order on the second Memnite", { onOther: p => {
     if (p.prompt.kind === "reorder") return true; // observe, do not answer
@@ -308,22 +322,28 @@ export async function checkTriggerMemory(ctx) {
   assert.equal(second?.orderContext, q.orderContext);
   const byName = name => second.orderItems.find(o => o.name === name).responseId;
   assert.deepEqual(actor.responses.filter(r => r.promptId === second.promptId).map(r => r.orderedIds), [expected.map(byName)]);
-  await checkOrder("remembered game order also resolves first-to-last");
+  await checkOrder("remembered game order also resolves first-to-last", actor);
   assert.deepEqual([...seats, watch].flatMap(p => p.errors), []);
   console.log("PASS two native trigger batches followed the chosen game order", expected, q.promptId, second.promptId);
 }
 
 export async function checkForcedSacrifice(ctx) {
-  const { zone, seats, watch } = ctx;
-  const { advance, play } = controls(ctx);
+  const { zone, seats, watch, button } = ctx;
+  const { advance, play, setManual, arm, stays } = controls(ctx);
   const actor = await firstMainSequence(ctx, ["Mox Jet", "Mox Jet", "Mox Jet"]);
   await play(actor, "Fleshbag Marauder");
-  await advance(p => p === actor && ownMain(p) && !p.game.stack.length &&
-    zone(actor, "graveyard").some(c => c.identity?.name === "Fleshbag Marauder"), "only possible sacrifice is completed",
-    { onOther: p => { if (p.prompt.kind === "chooseBoardTargets") return true; } });
+  await advance(p => p === actor && isPriority(p) && p.game.stack[0]?.identity?.name === "Fleshbag Marauder" &&
+    zone(p, "battlefield").some(c => c.identity?.name === "Fleshbag Marauder"), "Marauder sacrifice trigger on stack");
+  await setManual(actor);
+  await button(actor, "My turn · Beginning of combat stop").click();
+  await arm(actor, "t");
+  await advance(p => p === actor && isPriority(p) && step(p) === "combatBegin", "combat stop after forced sacrifice", { yielding: actor });
+  await stays(actor);
+  assert(zone(actor, "graveyard").some(c => c.identity?.name === "Fleshbag Marauder"));
   const proof = actor.choiceHistory.find(q => q.targets.some(t => t.name === "Fleshbag Marauder"));
   assert(proof?.forcedResponse && !proof.cancellable && proof.minSelections === 1 && proof.maxSelections === 1);
   assert.deepEqual(actor.responses.filter(r => r.promptId === proof.promptId).map(r => r.targetIds), [proof.forcedResponse.targetIds]);
+  assert(actor.responses.some(r => r.promptId > proof.promptId && r.responseId === "$pass"), "T kept passing after the proven sacrifice");
   assert.deepEqual([...seats, watch].flatMap(p => p.errors), []);
-  console.log("PASS sole mandatory Fleshbag Marauder sacrifice", proof.promptId);
+  console.log("PASS T continued after the sole mandatory Fleshbag Marauder sacrifice and stopped at combat", proof.promptId);
 }

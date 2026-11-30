@@ -136,12 +136,13 @@ Space activates the focused button. You can type normally in search fields.
 the switch in the phase track, to toggle it. The browser remembers your
 choice when you reconnect to the same room in that tab.
 
-Press **E** or choose **Auto-pass → Until end step** to pass priority through
-the rest of the current turn up to the end step. This works on either player's
-turn, including while waiting for the opponent. You still make required
-decisions, such as declaring blockers. At the end step you get priority again,
-even if your usual end-step stop is off. **Cancel auto-pass** ends the shortcut
-early. **Hold priority** takes precedence.
+Press **E** or choose **Until end step** to stop at the end step. Choose
+**Until end of turn** or press **T** to stop at your first priority of the
+next turn. Both work on either player's turn. A phase stop, a new stack object
+with response stops enabled, or a decision that needs your input can end
+the yield earlier. For example, declaring blockers returns control to you.
+Your usual priority policy resumes after you answer. **Cancel auto-pass**
+and **Hold priority** also end the yield.
 
 After dragging a spell onto the battlefield, choose its targets and modes
 if prompted. During payment, you can see the spell in the stack at the
@@ -151,11 +152,15 @@ If it offers a choice of outputs, select the symbol or combination above the
 source. Each usable type of floating mana has one button. Click a symbol to spend
 one mana of that type. **Undo** appears when Forge can reverse the most recent
 payment choice.
-With **Hold priority** off, the game passes for you when you receive priority
-with your own spell, activated ability or triggered ability on top of the
-stack. Your opponent gets their usual response window. Forge resolves the top
-object when both players pass. You still choose targets, pay costs and make
-decisions during resolution. Turn the switch on to respond to your own object.
+
+With **Hold priority** off, your selected auto-pass policy controls ordinary
+priority. In Smart or Conservative mode, **Pass once after casting or
+activating** can pass your next priority once Forge confirms your spell or
+activated ability entered the stack. A phase stop or a retained stack response
+can keep that window open. Your opponent gets their usual response window.
+Turn on Hold to retain your own priority. You still choose targets and pay
+costs when casting or activating.
+
 Auto Pay first tries to leave enough
 mana to cast the most spells from your remaining hand together. Ties favor
 access to more colors, then sources that cost less life to use later. The
@@ -394,9 +399,11 @@ page. Configure the public hostname and certificates before giving out links.
 
 ## Browser play
 
-- Every phase has a left stop for your turn and a right stop for the opponent's
-  turn. Upkeep, both main phases, all combat steps, and the end step start on
-  for both turns. Stops preserve only priority windows Forge actually offers.
+- Every step has a left stop for your turn and a right stop for the opponent's
+  turn. Both columns start clear. Earlier clients automatically saved 20 stops
+  covering most steps on both turns. On upgrade, an exact match for that preset
+  starts clear and can be restored in Priority settings. Other saved selections
+  stay active. Stops preserve only priority windows Forge actually offers.
   **Hold priority** pauses automatic priority passing until it is turned off.
 - Run `node apps/web/tests/declare-attackers.mjs` against a built Club client
   to check player, planeswalker and battle targeting at desktop and phone widths.

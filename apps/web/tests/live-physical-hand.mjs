@@ -9,6 +9,7 @@ import { chromium } from "playwright-core";
 import { importDeck } from "./deck-import.mjs";
 import { checkXAndAbility } from "./live-x-and-ability.mjs";
 import { checkApnap } from "./live-apnap.mjs";
+import { checkLegacyPriority, legacyPriorityProfiles } from "./live-legacy-priority.mjs";
 import { checkManaPriority, checkSelectedStackYield } from "./live-stack-yield.mjs";
 import { checkBattlefieldLayout, checkChangingBattlefield } from "./live-battlefield-layout.mjs";
 import { checkExtraTurn, checkSkippedDraw, checkDoubleStrike } from "./live-turn-boundaries.mjs";
@@ -30,6 +31,7 @@ const cases = {
   uniqueChoices: "2 Mox Ruby\n1 Memnite\n1 Mountain\n2 Brute Force\n1 Coordinated Assault",
   durations: "6 Mountain\n6 Lightning Bolt",
   manaPriority: "60 Plains",
+  legacyPriority: "60 Plains",
   selectedStackYield: "60 Pact of the Titan",
   stackInterruption: "60 Pact of the Titan",
   prepared: "45 Mox Sapphire\n15 Emeritus of Ideation // Ancestral Recall",
@@ -63,8 +65,8 @@ async function until(check, name, timeout = 60000) {
   throw Error("Timed out waiting for " + name);
 }
 
-async function peerPage(contexts, name) {
-  const context = await browser.newContext({ viewport: { width: 1440, height: 940 } });
+async function peerPage(contexts, name, storageState) {
+  const context = await browser.newContext({ viewport: { width: 1440, height: 940 }, storageState });
   contexts.push(context);
   const page = await context.newPage();
   page.setDefaultTimeout(8000);
@@ -87,7 +89,7 @@ async function peerPage(contexts, name) {
         peer.prompt = frame.payload;
         if (peer.prompt.kind === "chooseAction") peer.priorityHistory.push({
           id: peer.prompt.promptId, actions: peer.prompt.priorityActions, afterOwn: peer.prompt.afterOwnStackAction,
-          topId: peer.game?.stack[0]?.id,
+          topId: peer.game?.stack[0]?.id, turn: peer.game?.turn, step: peer.game?.rawStep,
         });
         if (["chooseBoardTargets", "reorder"].includes(peer.prompt.kind)) peer.choiceHistory.push(peer.prompt);
       }
@@ -97,9 +99,9 @@ async function peerPage(contexts, name) {
   return peer;
 }
 
-async function start(contexts, deck) {
-  const seats = await Promise.all(["Blue", "Gold"].map(async (name) => {
-    const peer = await peerPage(contexts, name);
+async function start(contexts, deck, profiles = []) {
+  const seats = await Promise.all(["Blue", "Gold"].map(async (name, index) => {
+    const peer = await peerPage(contexts, name, profiles[index]);
     await peer.page.goto(url);
     await peer.page.getByLabel("Player name").fill(name);
     await button(peer, "Enter club").click();
@@ -258,9 +260,11 @@ async function dropExternal(peer, row) {
 async function gameCase(mode) {
   const contexts = [];
   try {
-    const { seats, watch } = await start(contexts, cases[mode]);
+    const profiles = mode === "legacyPriority" ? legacyPriorityProfiles(url) : undefined;
+    const { seats, watch } = await start(contexts, cases[mode], profiles);
     const check = {
       apnap: checkApnap,
+      legacyPriority: checkLegacyPriority,
       xAndAbility: checkXAndAbility, extraTurn: checkExtraTurn, skippedDraw: checkSkippedDraw, doubleStrike: checkDoubleStrike,
       durations: checkDurations, extraCombat: checkExtraCombat, forcedSacrifice: checkForcedSacrifice,
       uniqueChoices: checkUniqueChoices, triggerMemory: checkTriggerMemory,
