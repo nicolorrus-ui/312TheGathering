@@ -46,6 +46,31 @@ export async function checkArcLifecycle({ page, game, send, prompt, responses })
   const original = game.zones.find((z) => z.zone === "hand").cards;
   await page.mouse.move(10, 12);
   const sent = responses.length;
+  // Hovering the bottom edge lifts the artwork out from under the pointer.
+  // Tiny physical motion at its original spot must not lower and lift it again.
+  const last = select(original.at(-1).id);
+  const bottom = await last.evaluate((el) => {
+    const box = el.getBoundingClientRect();
+    for (let i = 2; i < 20; i += 2) {
+      const y = box.bottom - i;
+      for (let x = box.left + box.width * .45; x < box.right; x += 2) {
+        if ([x, x + 1].every(px => el.contains(document.elementFromPoint(px, y)))) return { x, y };
+      }
+    }
+    throw Error("Expected an exposed point at the lower card edge");
+  });
+  await page.mouse.move(bottom.x, bottom.y);
+  const raised = slot(original.at(-1).id);
+  await page.waitForFunction(id => {
+    const row = document.querySelector(`.physical-arc [data-arc-id="${id}"]`);
+    return row?.hasAttribute("data-arc-hover") && !row.hasAttribute("data-arc-moving");
+  }, original.at(-1).id);
+  for (const offset of [1, 0, 1]) {
+    await page.mouse.move(bottom.x + offset, bottom.y);
+    assert.notEqual(await raised.getAttribute("data-arc-hover"), null, "lower edge retains the hover");
+  }
+  await page.mouse.move(10, 12);
+  await frames(2);
   // Observe the first committed frame in-page. Under CI load a round-trip
   // through Playwright can already span the entire entry animation.
   await arc.evaluate((root, id) => { root.firstArcFrame = new Promise((resolve) => {

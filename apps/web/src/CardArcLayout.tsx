@@ -281,18 +281,22 @@ function HandFan({ ref, scope, hand, external, online, unknownCount = 0, draggin
       const hit = (event.target as Element).closest<HTMLElement>("[data-arc-key]");
       const geometry = measured.current;
       let key = hit && !hit.inert ? hit.dataset.arcKey : undefined;
-      // Dense fans can overlap several neighbors. Resolve the exposed strips
-      // against their *resting* poses, so a raised face cannot capture the
-      // mouse merely by expanding over the next slot. Its raised upper edge
-      // remains inspectable and grabbable beyond the original row.
-      if (geometry && key && geometry.slots.length > 1 && geometry.slots[1].x - geometry.slots[0].x < geometry.cardWidth * .53) {
+      // Lifting a card uncovers its bottom edge and can expose a neighbor
+      // or the empty hand behind it. Keep the tip latched to its original
+      // exposed strip even if the mouse moves by a fraction of a pixel.
+      // Dense rows also use these strips to track horizontal mouse travel.
+      if (geometry) {
         const { rect, midY, slots, keys, cardWidth, cardHeight } = geometry;
-        for (let i = slots.length - 1; i >= 0; --i) {
-          const { x, y, angle } = slots[i];
-          const dx = event.clientX - rect.left - x, dy = event.clientY - midY - y;
-          const c = Math.cos(angle), s = Math.sin(angle);
-          if (Math.abs(dx * c + dy * s) <= cardWidth / 2 && Math.abs(-dx * s + dy * c) <= cardHeight / 2) {
-            key = keys[i];
+        const dense = slots.length > 1 && slots[1].x - slots[0].x < cardWidth * .53;
+        if (hovered.current || (key && dense)) {
+          for (let i = slots.length - 1; i >= 0; --i) {
+            const { x, y, angle } = slots[i];
+            const dx = event.clientX - rect.left - x, dy = event.clientY - midY - y;
+            const c = Math.cos(angle), s = Math.sin(angle);
+            const slop = keys[i] === hovered.current ? 1 : 0;
+            if (Math.abs(dx * c + dy * s) > cardWidth / 2 + slop ||
+                Math.abs(-dx * s + dy * c) > cardHeight / 2 + slop) continue;
+            if (keys[i] === hovered.current || (dense && key)) key = keys[i];
             break;
           }
         }
