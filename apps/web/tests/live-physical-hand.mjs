@@ -7,6 +7,7 @@ import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { chromium } from "playwright-core";
 import { importDeck } from "./deck-import.mjs";
+import { checkStackPriority, checkAutoResolution } from "./live-stack-priority.mjs";
 
 const url = process.env.CLUB_TEST_URL ?? "http://127.0.0.1:57320";
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM ?? "/usr/bin/chromium",
@@ -17,6 +18,8 @@ const cases = {
   flashback: "37 Mox Ruby\n23 Faithless Looting",
   exile: "26 Mox Ruby\n18 Mountain\n16 Act on Impulse",
   scavenge: "30 Slitherhead\n30 Memnite",
+  stackPriority: "20 Khalni Garden\n24 Mishra's Bauble\n16 Pact of the Titan",
+  stackAuto: "60 Khalni Garden",
 };
 const only = process.argv.slice(2);
 const button = (peer, name) => peer.page.getByRole("button", { name, exact: true });
@@ -227,6 +230,10 @@ async function gameCase(mode) {
   const contexts = [];
   try {
     const { seats, watch } = await start(contexts, cases[mode]);
+    if (mode === "stackPriority")
+      return await checkStackPriority({ seats, watch, until, button, zone, active, hand, field });
+    if (mode === "stackAuto")
+      return await checkAutoResolution({ seats, watch, until, button, zone, active, hand });
     let actor, originalCast = 0, spent, selectedTarget = false, beforeRecall = 0;
     let rearmed, bounced = false, exileAtAttack;
     const preparation = mode === "prepared" || mode === "reprepare";

@@ -130,6 +130,14 @@ try {
   page.setDefaultTimeout(6000);
   // Pause real Web Animations so Chromium can measure the start, midpoint and landing.
   await page.addInitScript(() => {
+    window.projectMaterialPoint = (card, [x, y]) => {
+      const pin = document.createElement("i");
+      pin.style.cssText = `position:absolute;pointer-events:none;width:0;height:0;left:${x}px;top:${y}px`;
+      card.append(pin);
+      const bounds = pin.getBoundingClientRect();
+      pin.remove();
+      return [bounds.x, bounds.y];
+    };
     const animate = Element.prototype.animate;
     Element.prototype.animate = function (...args) {
       const run = animate.apply(this, args);
@@ -158,7 +166,8 @@ try {
       ++connections;
       send("session.welcome", { seat: 0, resumed: connections > 1, resumeToken: "motion-seat", roomId, forgeRulesAvailable: true });
       send("room.snapshot", { roomId, phase: "started", seats: players.map((p) => ({ occupied: true, displayName: p.name })) });
-      update(stack(), [at("hand", 0), at("stack", 0, spell.id)]);
+      const resumed = connections > 1 ? { ...garden, stack: [spell], transientStack: [trigger] } : stack();
+      update(resumed, [at("hand", 0), at("stack", 0, spell.id)]);
       if (connections > 1) events.emit("resumed");
     });
   });
@@ -292,6 +301,111 @@ try {
     if (endpoint.objectId) zone.cards.push(card(endpoint.objectId, endpoint.seat));
     return game;
   }
+  // Triggered and clicked abilities are independent stack objects; physical
+  // card movement and a pointer release are both optional.
+  const host = at("battlefield", 0, "garden");
+  const garden = single(host);
+  const trigger = { ...spell, sourceId: host.objectId, id: "garden-etb" };
+  const gardenActivation = { ...trigger, id: "garden-activation" };
+  const permanent = page.locator('.battlefield [data-card-id="garden"]');
+  const flights = page.locator('[data-motion-phase="ability-to-stack"]');
+  const measureAt = async (node, f) => {
+    await node.evaluate((el, fraction) => {
+      const run = el.getAnimations()[0], { delay, duration } = run.effect.getTiming();
+      run.currentTime = delay + duration * fraction;
+    }, f);
+    return point(await node.boundingBox());
+  };
+  const finishAll = async () => {
+    await ghost.evaluateAll(nodes => nodes.forEach(n => n.getAnimations()[0].finish()));
+    await ghost.first().waitFor({ state: "detached" });
+    assert.equal(await page.locator("[data-arriving]").count(), 0);
+  };
+  update(garden);
+  await permanent.waitFor();
+  update({ ...garden, stack: [gardenActivation, trigger] });
+  await page.waitForFunction(() => document.querySelectorAll('[data-motion-phase="ability-to-stack"]').length === 2);
+  for (const [i, item] of [trigger, gardenActivation].entries()) {
+    const flight = flights.nth(i), thumb = tray.locator(`[data-stack-id="${item.id}"]`);
+    near(await measureAt(flight, 0), point(await permanent.boundingBox()));
+    await flight.locator("img").waitFor();
+    near(await measureAt(flight, .9999), point(await thumb.boundingBox()));
+  }
+  assert.equal(await permanent.getAttribute("data-arriving"), null, "the source stays on the battlefield");
+  update({ ...garden, stack: [gardenActivation, trigger] });
+  await page.evaluate(() => new Promise(requestAnimationFrame));
+  assert.equal(await flights.count(), 2);
+  await finishAll();
+  // A permanent and its ETB can appear in the very same snapshot. First the
+  // real card finishes entering, then its ability departs from that position.
+  const precursor = at("hand", 0, host.objectId);
+  update(single(precursor));
+  await page.locator('.own-hand [data-card-id="garden"]').waitFor();
+  update({ ...garden, stack: [trigger] }, [precursor, host]);
+  await flights.waitFor();
+  const entry = page.locator('.moving-card[data-to="battlefield"]');
+  assert.ok(await entry.count());
+  assert.ok(await flights.evaluate(e => e.getAnimations()[0].effect.getTiming().delay > 0));
+  near(await measureAt(entry, .9999), point(await permanent.boundingBox()));
+  near(await measureAt(flights, 0), point(await permanent.boundingBox()));
+  await finishAll();
+  update(garden);
+  await tray.locator("[data-stack-id]").first().waitFor({ state: "detached" });
+  const oldOrigin = point(await permanent.boundingBox());
+  const graveHost = at("graveyard", 0, host.objectId);
+  update(single(graveHost), [host, graveHost]);
+  await page.locator('.moving-card[data-to="graveyard"]').waitFor();
+  update({ ...single(graveHost), stack: [trigger] });
+  await flights.waitFor();
+  near(await measureAt(flights, 0), oldOrigin);
+  assert.equal(await ghost.count(), 2, "the death trigger must not absorb the move to the graveyard");
+  await finishAll();
+  // Rapid automatic passing can finish a trigger before the next actionable
+  // snapshot. The publication keeps only a visual, never an interactive item.
+  update(garden);
+  await permanent.waitFor();
+  const transient = { ...trigger, id: "transient" };
+  update({ ...garden, transientStack: [transient] });
+  await flights.waitFor();
+  assert.equal(await tray.locator("[data-stack-id]").count(), 0);
+  near(await measureAt(flights, 0), point(await permanent.boundingBox()));
+  near(await measureAt(flights, .9999), point(await page.locator('[data-motion-zone="stack"]').boundingBox()));
+  await finishAll();
+  update({ ...garden, transientStack: [transient] });
+  await page.evaluate(() => new Promise(requestAnimationFrame));
+  assert.equal(await flights.count(), 0);
+  // A triggered permanent can enter and leave within the same automatic
+  // publication, with no battlefield card DOM in either snapshot.
+  update(single(precursor));
+  await page.locator('.own-hand [data-card-id="garden"]').waitFor();
+  update({ ...single(graveHost), transientStack: [trigger] }, [precursor, host], [host, graveHost]);
+  await flights.waitFor();
+  assert.equal(await flights.getAttribute("data-from"), "battlefield");
+  near(await measureAt(flights, 0), point(await page.locator('.battlefield.home').boundingBox()));
+  assert.equal(await ghost.count(), 2);
+  await finishAll();
+  update(garden);
+  await permanent.waitFor();
+  update(empty(), [host, at("hand", 0)]);
+  await ghost.waitFor();
+  await finishAll();
+  update({ ...empty(), stack: [{ ...trigger, id: "unlocated", identity: {} }] });
+  await flights.waitFor();
+  near(await measureAt(flights, 0), point(await page.locator('.own-info .player-life').boundingBox()));
+  assert.equal(await flights.locator("img").count(), 0, "a hidden source must not identify its former battlefield position or face");
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await flights.waitFor({ state: "detached" });
+  update({ ...garden, transientStack: [transient], stack: [trigger] });
+  await tray.locator(`[data-stack-id="${trigger.id}"]`).waitFor();
+  assert.equal(await ghost.count(), 0);
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  const faceDown = single(host);
+  faceDown.zones.find(z => z.zone === "battlefield" && z.ownerSeat === 0).cards[0].faceDown = true;
+  update({ ...faceDown, stack: [{ ...trigger, id: "hidden", identity: {}, text: "Face-down ability" }] });
+  await flights.waitFor();
+  assert.equal(await flights.locator("img").count(), 0);
+  assert.equal(await flights.textContent(), "");
+  await finishAll();
   for (const [from, to] of [[at("library", 0), at("hand", 0, "card-4")],
     [at("hand", 0, "card-4"), at("battlefield", 0, "card-4")],
     [at("hand", 0, "card-4"), at("graveyard", 0, "card-4")],
@@ -355,18 +469,29 @@ try {
   await inHand.dragTo(page.locator(".battlefield.away"));
   const returning = page.locator(".own-hand [data-returning]");
   await returning.waitFor();
-  await returning.evaluate((card) => { card.getAnimations()[0].currentTime = 65; });
+  await returning.evaluate(card => {
+    const run = card.getAnimations().find(animation => animation.id === "physical-card-return");
+    run.pause();
+    run.currentTime = 65;
+    card.addEventListener("pointerdown", event => {
+      const local = [event.offsetX, event.offsetY];
+      card.testRegrab = { local, projected: window.projectMaterialPoint(card, local) };
+    }, { capture: true, once: true });
+  });
   const caught = point(await returning.boundingBox());
   assert.equal(await page.evaluate(([x, y]) => document.elementFromPoint(x, y)?.closest("[data-card-id]")?.dataset.cardId,
     caught), held.objectId, "the real button should travel with a returning card");
   await page.mouse.move(...caught);
   await page.mouse.down();
+  const pressed = await returning.evaluate(card => card.testRegrab);
+  near(pressed.projected, caught);
   await page.mouse.move(caught[0] + 8, caught[1]);
   const liftedAgain = page.locator(".floating-hand-card");
   await liftedAgain.waitFor();
-  const newCenter = point(await liftedAgain.boundingBox());
-  assert.ok(Math.hypot(newCenter[0] - caught[0] - 8, newCenter[1] - caught[1]) < 5,
-    "re-grabbing a return must start at its current pose");
+  // The projected center of a tilted card's bounding rectangle can shift
+  // while it lifts. The material point under the actual press must stay put.
+  const grip = await liftedAgain.evaluate((el, local) => window.projectMaterialPoint(el, local), pressed.local);
+  near(grip, [caught[0] + 8, caught[1]]);
   await page.mouse.move(...point(await page.locator(".battlefield.away").boundingBox()));
   await page.mouse.up();
   await returning.waitFor();
@@ -482,7 +607,7 @@ try {
   await page.evaluate(() => new Promise(requestAnimationFrame));
   assert.equal(await ghost.count(), 0, "reconnecting should not replay the server's recent history");
   assert.deepEqual(errors, []);
-  console.log("PASS stack pile, pending release handoff and rejection, nonmoving activation, zone flights, privacy, reconnect and reduced motion");
+  console.log("PASS stack pile, ETB and activation flights, transient stack, pending release and rejection, zone flights, privacy, reconnect and reduced motion");
 } finally {
   await browser.close();
 }

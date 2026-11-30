@@ -246,6 +246,14 @@ try {
   await viewer.page.getByRole("tab", { name: host.name, exact: true }).waitFor();
   console.log("Verified live spectator access, private-state boundaries, and spectator reload");
 
+  const hold = actor.page.getByRole("switch", { name: "Hold priority" });
+  const holdPreference = () => {
+    const ack = actor.received.findLast(({ type }) => type === "rules.priority");
+    return ack && Boolean(ack.payload.hold);
+  };
+  assert.equal(await hold.getAttribute("aria-checked"), "true");
+  await hold.click();
+  await until(() => holdPreference() === false, "automatic own-stack passing enabled");
   await playFromHand(actor, "Forest");
   await requireNextFor(actor);
   assert.equal(forests(actor).length, 1);
@@ -364,8 +372,8 @@ try {
   assert.equal(mana(actor), 0);
   assert.ok(forests(actor).every(({ tapped }) => !tapped));
   await button(actor, "Undo mana").waitFor({ state: "hidden" });
-  await actor.page.getByRole("switch", { name: "Hold priority" }).click();
-  await until(() => actor.received.some(({ type, payload }) => type === "rules.priority" && payload.hold), "Hold priority acknowledged");
+  await hold.click();
+  await until(() => holdPreference() === true, "Hold priority acknowledged");
   await playFromHand(actor, "Exploration");
   await requireNextFor(actor);
   assert.equal(actor.prompt.kind, "payManaCost");
@@ -376,7 +384,7 @@ try {
   assert.ok(actor.game.stack.some(({ identity }) => identity.name === "Exploration"), "manual payment retains held priority");
   assert.ok(viewer.received.some(({ type }) => type === "rules.snapshot"));
   assert.deepEqual([host, guest, viewer].flatMap(({ errors }) => errors), []);
-  console.log("Verified battlefield mana payment, default and held priority, and consecutive Forge land and mana undo");
+  console.log("Verified battlefield mana payment, automatic and held priority, and consecutive Forge land and mana undo");
   await button(viewer, "Leave live view").click();
   await viewer.page.getByRole("heading", { name: "Watch a live duel" }).waitFor();
   actor.page.once("dialog", (dialog) => dialog.accept());

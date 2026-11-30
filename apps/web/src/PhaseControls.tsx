@@ -37,7 +37,7 @@ export function usePriorityStops(roomId: string, online: boolean, sendPriority: 
   const [stops, setStops] = useState(readStops);
   const holdKey = `${storageKey}.hold:${roomId}`;
   const [hold, setHold] = useState(() => {
-    try { return sessionStorage.getItem(holdKey) === "true"; } catch { return false; }
+    try { return sessionStorage.getItem(holdKey) !== "false"; } catch { return true; }
   });
 
   useEffect(() => {
@@ -46,10 +46,7 @@ export function usePriorityStops(roomId: string, online: boolean, sendPriority: 
   }, [enabled, stops]);
   useEffect(() => {
     if (!enabled) return;
-    try {
-      if (hold) sessionStorage.setItem(holdKey, "true");
-      else sessionStorage.removeItem(holdKey);
-    } catch { /* Storage can be disabled. */ }
+    try { sessionStorage.setItem(holdKey, String(hold)); } catch { /* Storage can be disabled. */ }
   }, [enabled, holdKey, hold]);
   useEffect(() => {
     if (!enabled || !online) return;
@@ -70,8 +67,8 @@ export function usePriorityStops(roomId: string, online: boolean, sendPriority: 
   return { stops, hold, toggleStop, setHold };
 }
 
-export function PhaseControls({ game, turnLabel, myTurn, stops, hold, toggleStop, setHold, spectatorNames }: {
-  game: Snapshot; turnLabel: string; myTurn: boolean; stops: ReadonlySet<string>; hold: boolean;
+export function PhaseControls({ game, turnLabel, myTurn, online, stops, hold, toggleStop, setHold, spectatorNames }: {
+  game: Snapshot; turnLabel: string; myTurn: boolean; online: boolean; stops: ReadonlySet<string>; hold: boolean;
   toggleStop: (key: string) => void; setHold: (enabled: boolean) => void;
   spectatorNames?: [string, string];
 }) {
@@ -93,6 +90,7 @@ export function PhaseControls({ game, turnLabel, myTurn, stops, hold, toggleStop
       <span className="phase-label">{short}</span>
     </li>)}</ol>
     <button type="button" role="switch" aria-checked={!spectatorNames && hold} className="priority-hold"
-      disabled={Boolean(spectatorNames) || game.gameOver} onClick={() => setHold(!hold)}>Hold priority</button>
+      aria-keyshortcuts="Control" title="Toggle hold priority (Ctrl)" disabled={Boolean(spectatorNames) || !online || game.gameOver}
+      onClick={() => setHold(!hold)}>Hold priority</button>
   </aside>;
 }

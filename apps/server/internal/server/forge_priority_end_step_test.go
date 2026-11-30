@@ -18,13 +18,17 @@ import (
 // empty-stack end-step decision, and only then to mandatory cleanup discards.
 type endStepPriorityRuntime struct {
 	*modelTestRuntime
-	stage             int
-	afterDrawEligible bool
+	stage                    int
+	afterDrawEligible        bool
+	triggerResponseAvailable bool
 }
 
 func (f *endStepPriorityRuntime) Prompt(context.Context, string, int) (json.RawMessage, error) {
 	input := map[string]any{"type": "chooseAction", "actions": []any{}, "autoPassEligible": true}
-	if f.stage == 1 {
+	if f.stage == 0 && f.triggerResponseAvailable {
+		input["autoPassEligible"] = false
+		input["actions"] = []any{map[string]any{"id": "counter", "type": "cast", "cardId": "private-0", "label": "Cast in response"}}
+	} else if f.stage == 1 {
 		input["autoPassEligible"] = f.afterDrawEligible
 		if !f.afterDrawEligible {
 			input["actions"] = []any{map[string]any{
@@ -137,6 +141,44 @@ func TestDelegatedPriorityRetainsFreshEndStepAction(t *testing.T) {
 	}
 	if strings.Contains(string(public.Payload), "Fresh instant") || strings.Contains(string(public.Payload), "drawn-") {
 		t.Fatal("freshly drawn card identities leaked to the spectator")
+	}
+}
+
+// Even with an available instant and a phase stop, an unheld player passes
+// their own trigger, then can act on the new cards that trigger drew.
+func TestClubOwnTriggerPriorityWithAnAvailableResponse(t *testing.T) {
+	for _, held := range []bool{true, false} {
+		t.Run(fmt.Sprintf("hold=%t", held), func(t *testing.T) {
+			h, r, host, _, prior := modelTestRoom(t)
+			h.config.ClubMode = true
+			runtime := &endStepPriorityRuntime{modelTestRuntime: prior, triggerResponseAvailable: true}
+			game := h.forgeGames[r.ID]
+			game.client = runtime
+			h.forgeGames[r.ID] = game
+			h.setPriorityPreference(r.ID, 0, priorityPreference{hold: held, stops: map[string]bool{"own:end": true}})
+			entry, err := h.hub.lockRoomOperation(r.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer entry.opMu.Unlock()
+			state, err := h.prepareForgePublication(r, game, false)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var p protocol.RulesPrompt
+			if err := state.prompts[host.ConnectionID].DecodePayload(&p); err != nil {
+				t.Fatal(err)
+			}
+			if !p.Pending || p.Kind != "chooseAction" || p.AutoPassEligible || len(p.Options) == 0 {
+				t.Fatalf("expected a manual response: %+v", p)
+			}
+			if held && (runtime.submitted != 0 || p.Options[0].CardID != "private-0") {
+				t.Fatalf("held priority lost the response to the trigger: %+v", p)
+			}
+			if !held && (runtime.submitted != 1 || p.Options[0].CardID != "drawn-1") {
+				t.Fatalf("did not pass exactly the trigger, then stop with the drawn card: %+v", p)
+			}
+		})
 	}
 }
 

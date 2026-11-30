@@ -89,12 +89,13 @@ func (h *Handler) handleForgeConcede(sess *Session, env protocol.Envelope,
 		h.failClosedGameProjections(r, err)
 		return nil
 	}
-	if err := h.advanceRulesPriority(r, game); err != nil {
+	var history delegatedStackHistory
+	if err := h.advanceRulesPriority(r, game, &history); err != nil {
 		h.failClosedGameProjections(r, err)
 		return nil
 	}
 
-	projections, err := h.rulesProjections(r)
+	projections, err := h.rulesProjectionsWithStack(r, &history)
 	if err != nil {
 		h.failClosedGameProjections(r, err)
 		return nil
