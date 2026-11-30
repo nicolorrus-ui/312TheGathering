@@ -44,6 +44,21 @@
 .intro .panel { padding: clamp(1.5rem, 3vw, 2.5rem); }
 .intro .panel form { gap: var(--space-4); }
 .intro .watch-link { justify-self: start; }
+.login-credits {
+  margin-block-start: var(--space-6);
+  padding-block-start: var(--space-4);
+  border-block-start: 1px solid var(--line);
+}
+.login-credits h3 { margin: 0; font-size: 1rem; }
+.login-credits dl {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: var(--space-1) var(--space-4);
+  margin: var(--space-2) 0 0;
+  font-size: .875rem;
+}
+.login-credits dt { font-weight: 600; }
+.login-credits dd { margin: 0; color: var(--muted); }
 .lobby-content:has(.duel-room, .tournament) { max-width: none; }
 .duel-lobby, .tournament-lobby, .watch-lobby { max-width: 54rem; }
 :is(.duel-lobby, .tournament-lobby) form { gap: var(--space-4); }
