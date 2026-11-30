@@ -133,7 +133,7 @@ try {
     const animate = Element.prototype.animate;
     Element.prototype.animate = function (...args) {
       const run = animate.apply(this, args);
-      if (this.matches(".moving-card, [data-returning]")) run.pause();
+      if (this.matches(".moving-card, [data-returning], .card-release[data-motion-phase=exiting]")) run.pause();
       return run;
     };
   });
@@ -152,8 +152,8 @@ try {
   await page.routeWebSocket("**/ws", (ws) => {
     socket = ws;
     ws.onMessage((raw) => {
-      const { type, payload } = JSON.parse(raw.toString());
-      if (type === "rules.respond") events.emit("response", payload);
+      const { type, payload, id } = JSON.parse(raw.toString());
+      if (type === "rules.respond") events.emit("response", payload, id);
       if (type !== "session.hello") return;
       ++connections;
       send("session.welcome", { seat: 0, resumed: connections > 1, resumeToken: "motion-seat", roomId, forgeRulesAvailable: true });
@@ -351,22 +351,138 @@ try {
   await page.locator(".table").evaluate((el) => { el.style.minHeight = ""; window.scrollTo(0, 0); });
   send("rules.prompt", { roomId, gameId: hand.gameId, promptId: 9011, pending: true, supported: true, kind: "chooseAction",
     options: [{ kind: "cast", cardId: held.objectId, responseId: "cast", label: "Cast" }], targets: [], choices: [], cards: [] });
-  const inHand = page.locator('.own-hand [draggable="true"]');
+  const inHand = page.locator('.own-hand [data-card-id="card-4"][data-actionable="true"]');
   await inHand.dragTo(page.locator(".battlefield.away"));
   const returning = page.locator(".own-hand [data-returning]");
   await returning.waitFor();
-  await returning.evaluate((card) => { card.getAnimations()[0].currentTime = 90; });
+  await returning.evaluate((card) => { card.getAnimations()[0].currentTime = 65; });
+  const caught = point(await returning.boundingBox());
+  assert.equal(await page.evaluate(([x, y]) => document.elementFromPoint(x, y)?.closest("[data-card-id]")?.dataset.cardId,
+    caught), held.objectId, "the real button should travel with a returning card");
+  await page.mouse.move(...caught);
+  await page.mouse.down();
+  await page.mouse.move(caught[0] + 8, caught[1]);
+  const liftedAgain = page.locator(".floating-hand-card");
+  await liftedAgain.waitFor();
+  const newCenter = point(await liftedAgain.boundingBox());
+  assert.ok(Math.hypot(newCenter[0] - caught[0] - 8, newCenter[1] - caught[1]) < 5,
+    "re-grabbing a return must start at its current pose");
+  await page.mouse.move(...point(await page.locator(".battlefield.away").boundingBox()));
+  await page.mouse.up();
+  await returning.waitFor();
   update(single(at("hand", 0)));
   await returning.waitFor({ state: "detached" });
   assert.equal(await page.locator(".floating-hand-card, .own-hand img").count(), 0,
     "a cancelled drag must lose its face as soon as the viewer loses the hand card");
+  // The server can take as long as needed to accept or reject a play. Keep
+  // the released card at the pointer, and use that pose when the move arrives.
+  update(hand);
+  const priorityFor = (promptId, id, kind) => send("rules.prompt", { roomId, gameId: hand.gameId, promptId,
+    pending: true, supported: true, kind: "chooseAction", targets: [], choices: [], cards: [],
+    options: [{ kind, cardId: id, responseId: "use", label: "Use card" }] });
+  const dropToPlay = async (button) => {
+    await button.waitFor();
+    const incoming = once(events, "response", { signal: AbortSignal.timeout(6000) });
+    await button.dragTo(page.locator(".battlefield.home"));
+    const [, request] = await incoming;
+    const heldArt = page.locator(".card-release[data-motion-phase=pending]");
+    await heldArt.waitFor();
+    await heldArt.evaluate((el) => Promise.allSettled(el.getAnimations().map((a) => a.finished)));
+    assert.ok(await button.isHidden(), "source must stay visually reserved until the reply");
+    return { request, center: point(await heldArt.boundingBox()) };
+  };
+  priorityFor(9012, held.objectId, "cast");
+  const rejected = await dropToPlay(inHand);
+  socket.send(JSON.stringify({ type: "error", id: rejected.request, payload: { code: "bad_response", message: "Choice expired" } }));
+  await returning.waitFor();
+  assert.equal(await page.locator(".card-release").count(), 0);
+  await returning.evaluate((el) => el.getAnimations()[0].finish());
+  await returning.waitFor({ state: "detached" });
+  priorityFor(9013, held.objectId, "cast");
+  const accepted = await dropToPlay(inHand);
+  send("rules.responded", { accepted: true });
+  update({ ...empty(), pendingCast: { id: "casting-drop", controllerSeat: 0, identity, from: held } });
+  await ghost.waitFor();
+  near(point(await ghost.boundingBox()), accepted.center);
+  assert.equal(await page.locator(".card-release").count(), 0);
+  await finish();
+  update(hand);
+  await ghost.waitFor();
+  assert.equal(await ghost.getAttribute("data-to"), "hand");
+  await finish();
+
+  // A legal activation can put an ability onto the stack without moving the
+  // graveyard card at all. Only the native stack source can claim its release.
+  const fromGrave = at("graveyard", 0, "card-7"), graveHand = single(fromGrave);
+  graveHand.externalPlayables = [{ id: "grant-7", objectId: "card-7", zone: "graveyard", permissionSeat: 0,
+    card: card("card-7"), operations: ["activateAbility"] }];
+  update(graveHand);
+  priorityFor(9014, "card-7", "activateAbility");
+  const activation = await dropToPlay(page.locator('.own-hand [data-card-id="card-7"][data-actionable=true]'));
+  update({ ...graveHand, stack: [{ ...spell, id: "activated-7", sourceId: "card-7" }] });
+  await ghost.waitFor();
+  near(point(await ghost.boundingBox()), activation.center);
+  assert.equal(await ghost.getAttribute("data-to"), "stack");
+  assert.equal(await page.locator(".card-release").count(), 0);
+  await finish();
+  // The seat can lose its permission after release but before any movement.
+  // Redact a flying face on the very next undisclosed snapshot.
+  update(graveHand);
+  priorityFor(9015, "card-7", "activateAbility");
+  await dropToPlay(page.locator('.own-hand [data-card-id="card-7"][data-actionable=true]'));
+  update(single(fromGrave));
+  const revoked = page.locator(".card-release[data-motion-phase=exiting]");
+  await revoked.waitFor();
+  assert.equal(await revoked.locator("img").count(), 1);
+  update(single(at("graveyard", 0)));
+  await revoked.locator("img").waitFor({ state: "detached" });
+  assert.equal(await revoked.textContent(), "");
+  await revoked.evaluate((el) => el.getAnimations()[0].finish());
+  await revoked.waitFor({ state: "detached" });
+
+  // Discarding a card can grant a use of that same physical object. Its
+  // real zone movement and its new left-hand projection must take turns.
+  update(hand);
+  await page.locator('.own-hand [data-card-id="card-4"]').waitFor();
+  const grant = { ...graveHand.externalPlayables[0], id: "fresh-4", objectId: held.objectId, card: card(held.objectId) };
+  const arrivedGrave = single(at("graveyard", 0, held.objectId));
+  arrivedGrave.externalPlayables = [grant];
+  update(arrivedGrave, [held, at("graveyard", 0, held.objectId)]);
+  await ghost.waitFor();
+  assert.equal(await ghost.getAttribute("data-to"), "graveyard");
+  const newGrant = page.locator(`.own-hand [data-card-id="${held.objectId}"]`);
+  await newGrant.waitFor({ state: "attached" });
+  assert.ok(await newGrant.evaluate((el) => el.hasAttribute("data-arriving")), "defer duplicate grant while its real card is travelling");
+  await finish();
+  await newGrant.waitFor();
+
+  // A failed independent spell printing still leaves the actual generated
+  // spell's name, cost, type and rules legible in both fan and inspection.
+  const independent = { name: "Ancestral Recall", setCode: "", collectorNumber: "", token: true };
+  await page.route("**/card-art?**", (route) =>
+    new URL(route.request().url()).searchParams.get("name") === "ancestral recall"
+      ? route.fulfill({ status: 404, body: "" }) : route.fallback());
+  const prepared = { ...card("prepared"), typeLine: "Instant", oracle: "Target player draws three cards.", identity: independent };
+  const drawn = empty();
+  Object.assign(drawn.zones.find((zone) => zone.ownerSeat === 0 && zone.zone === "exile"), { count: 1, cards: [prepared] });
+  drawn.externalPlayables = [{ ...grant, id: "prepared:7", objectId: prepared.id, zone: "exile",
+    preparedSourceId: "emeritus", operations: ["cast"], card: prepared, manaCost: "{U}" }];
+  update(drawn);
+  const spellFace = page.locator('.own-hand [data-card-id="prepared"]');
+  const printed = spellFace.locator(".card-spell-face");
+  for (const text of [independent.name, prepared.typeLine, prepared.oracle, "{U}"]) {
+    await printed.getByText(text, { exact: true }).waitFor();
+  }
+  await spellFace.click({ button: "right" });
+  await page.locator(".inspection .card-spell-face").getByText(prepared.oracle).waitFor();
+  await page.locator(".inspection").getByRole("button", { name: "Close" }).click();
   await Promise.all([once(events, "resumed", { signal: AbortSignal.timeout(6000) }),
     socket.close({ code: 1001, reason: "exercise resumption" })]);
   await thumbnail.waitFor();
   await page.evaluate(() => new Promise(requestAnimationFrame));
   assert.equal(await ghost.count(), 0, "reconnecting should not replay the server's recent history");
   assert.deepEqual(errors, []);
-  console.log("PASS overlapping stack order, exposed-edge preview and targeting, scrolling, centered thumbnails, zone moves, privacy, replay and reduced motion");
+  console.log("PASS stack pile, pending release handoff and rejection, nonmoving activation, zone flights, privacy, reconnect and reduced motion");
 } finally {
   await browser.close();
 }

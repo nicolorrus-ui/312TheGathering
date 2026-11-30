@@ -1,50 +1,81 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Hexproof contributors
 
-import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type PointerEvent, type DragEvent } from "react";
-import { cardTransform, measureCard, prepareCardRelease } from "./boardMotion";
+import { useEffect, useLayoutEffect, useRef, useState, type DragEvent, type MouseEvent,
+  type PointerEvent as ReactPointerEvent, type RefObject } from "react";
+import { prepareCardRelease } from "./boardMotion";
+import type { HandArcControl } from "./CardArcLayout";
+import { type CardPose, type Grip, measureGrip } from "./cardGrip";
+import { cardPhysics as tuning, motionReduced, spring, stepSpring, type SpringAxis } from "./cardPhysics";
+import "./card-drag.css";
 
-type DragCard = { cardId: string; zone: string; promptId: number; gameId: string };
-type Grip = ReturnType<typeof measureCard> & { x: number; y: number };
-type Gesture = {
-  card: DragCard; source: HTMLButtonElement; hand: Element | null; grip: Grip; pointerId: number;
-  startX: number; startY: number; x: number; y: number; lastMove: number; lifted: number;
-  leftHand: boolean; tiltX: number; tiltY: number; velocityX: number; velocityY: number; frameTime: number;
+export type DragCard = { cardId: string; zone: string; gameId: string;
+  group: "hand" | "external" | "zone"; externalId?: string };
+type Config = {
+  gameId: string; scope?: string; enabled: boolean; arc: RefObject<HandArcControl | null>;
+  incarnation?: (card: DragCard) => number | string | undefined;
+  isPresent: (card: DragCard) => boolean; canPlay: (card: DragCard) => boolean;
+  onPlay: (card: DragCard) => void; onLift: () => void;
 };
-const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
+type Gesture = {
+  card: DragCard; scope?: string; incarnation?: number | string; returning?: Animation; resumeReturn: boolean; source: HTMLButtonElement; duel: HTMLElement; pointerId: number; grip: Grip;
+  startX: number; startY: number; x: number; y: number; lastMove: number; frameTime: number;
+  lifted: boolean; velocityX: number; velocityY: number; lift: SpringAxis;
+  pitch: SpringAxis; yaw: SpringAxis; twist: SpringAxis; scale: SpringAxis;
+  area: "dragging" | "reordering" | "playTarget"; moved: boolean;
+};
 
-function gripAt(source: HTMLButtonElement, x: number, y: number): Grip {
-  const pose = measureCard(source);
-  // The live card may be anywhere between its fanned and raised hover poses.
-  // Invert that actual on-screen rotation/scale at the instant of the press.
-  const dx = (x - pose.centerX) / pose.scale, dy = (y - pose.centerY) / pose.scale;
-  const cos = Math.cos(pose.angle), sin = Math.sin(pose.angle);
-  return { ...pose, x: pose.width / 2 + dx * cos + dy * sin, y: pose.height / 2 - dx * sin + dy * cos };
+const currentPoses = new WeakMap<HTMLElement, CardPose>();
+export const draggedPose = (source: HTMLElement) => currentPoses.get(source);
+
+function poseMatrix(g: Gesture) {
+  const orientation = new DOMMatrix();
+  orientation.m34 = -1 / tuning.perspective;
+  const posed = orientation.rotateAxisAngle(1, 0, 0, g.pitch.value).rotateAxisAngle(0, 1, 0, g.yaw.value)
+    .rotateAxisAngle(0, 0, 1, g.twist.value).scale(g.scale.value);
+  // Blend the measured planar homography into the lifted pose. Rotating around
+  // the material grip (including perspective) leaves that point fixed throughout.
+  const start = 1 - g.lift.value;
+  for (const key of ["m11", "m12", "m14", "m21", "m22", "m24"] as const) {
+    posed[key] += (g.grip.plane[key] - posed[key]) * start;
+  }
+  return posed;
 }
 
 function paint(ghost: HTMLElement, g: Gesture, now: number) {
-  const age = now - g.lifted;
-  const dt = Math.max(0, Math.min(now - g.frameTime, 50));
-  const lift = reduced.matches ? 0 : 1 - Math.exp(-age / 60);
-  const decay = reduced.matches ? 0 : Math.exp(-Math.max(0, now - g.lastMove - 14) / 54);
-  const follow = 1 - Math.exp(-dt / 48);
-  // Bound the combined angle, including diagonal gestures, to nine degrees.
-  const speed = Math.hypot(g.velocityX, g.velocityY);
-  const gain = Math.min(8, 9 / (speed || 1)) * decay;
-  g.tiltX += (-g.velocityY * gain - g.tiltX) * follow;
-  g.tiltY += (g.velocityX * gain - g.tiltY) * follow;
+  const dt = Math.max(0, (now - g.frameTime) / 1000);
   g.frameTime = now;
-  const resting = now - g.lastMove > 320 && Math.abs(g.tiltX) + Math.abs(g.tiltY) < .06;
-  const angle = g.grip.angle * (reduced.matches ? 1 : 1 - lift);
-  const scale = g.grip.scale * (1 + .037 * lift);
-  const flat = resting || reduced.matches;
-  ghost.style.transform = cardTransform(g.x - g.grip.x, g.y - g.grip.y, angle, scale,
-    flat ? 0 : g.tiltX, flat ? 0 : g.tiltY);
-  ghost.style.boxShadow = `0 ${1 + 7 * lift}px ${2 + 13 * lift}px rgb(0 0 0 / .38), 0 ${1 + lift}px 1px rgb(0 0 0 / .5)`;
-  return !reduced.matches && (!resting || age < 400);
+  const reduced = motionReduced(), speed = Math.hypot(g.velocityX, g.velocityY);
+  const decay = Math.exp(-Math.max(0, now - g.lastMove - 18) / tuning.velocityDecay);
+  const gain = Math.min(tuning.speedToTilt, tuning.maxTilt / (speed || 1)) * decay;
+  const pitch = reduced ? 0 : -g.velocityY * gain, yaw = reduced ? 0 : g.velocityX * gain;
+  if (reduced) {
+    g.lift.value = 1; g.pitch.value = 0; g.yaw.value = 0; g.twist.value = 0; g.scale.value = 1;
+  } else {
+    stepSpring(g.lift, 1, dt);
+    stepSpring(g.pitch, pitch, dt);
+    stepSpring(g.yaw, yaw, dt);
+    stepSpring(g.twist, -yaw * tuning.maxTwist / tuning.maxTilt, dt);
+    stepSpring(g.scale, tuning.dragScale, dt);
+  }
+  const matrix = poseMatrix(g);
+  ghost.style.transform = `translate3d(${g.x - g.grip.x}px,${g.y - g.grip.y}px,0) ${matrix.toString()}`;
+  ghost.style.setProperty("--card-light-x", (44 + 2 * g.yaw.value) + "%");
+  ghost.style.setProperty("--card-light-y", (35 + 2 * g.pitch.value) + "%");
+  ghost.style.setProperty("--card-sheen", String(.03 + (Math.abs(g.yaw.value) + Math.abs(g.pitch.value)) * .004));
+  ghost.style.setProperty("--card-lift", String(g.lift.value));
+  ghost.dataset.gripState = g.area;
+  const center = matrix.transformPoint({ x: g.grip.width / 2 - g.grip.x, y: g.grip.height / 2 - g.grip.y });
+  currentPoses.set(g.source, { centerX: g.x + center.x / center.w, centerY: g.y + center.y / center.w,
+    width: g.grip.width, height: g.grip.height, tiltX: g.pitch.value, tiltY: g.yaw.value,
+    angle: Math.atan2(matrix.m12, matrix.m11), scale: Math.hypot(matrix.m11, matrix.m12) });
+  return !reduced && (g.lift.value !== 1 || Math.abs(g.pitch.value) + Math.abs(g.yaw.value) + Math.abs(g.twist.value) > .002
+    || Math.abs(pitch) + Math.abs(yaw) > .002 || g.scale.value !== tuning.dragScale);
 }
 
-export function useCardDrag(gameId: string, promptId: number | undefined) {
+type Finish = "click" | "abort" | "revoked" | "returning" | "landing";
+export function useCardDrag(config: Config) {
+  const latest = useRef(config);
   const gesture = useRef<Gesture>(undefined);
   const [dragging, setDragging] = useState<DragCard>();
   const floating = useRef<HTMLDivElement>(null);
@@ -52,31 +83,66 @@ export function useCardDrag(gameId: string, promptId: number | undefined) {
   const release = useRef<(() => void) | undefined>(undefined);
   const swallowClick = useRef(false);
 
+  function classify(g: Gesture) {
+    const current = latest.current;
+    const hit = document.elementFromPoint(g.x, g.y);
+    const inDuel = g.duel.contains(hit);
+    if (g.card.group === "hand") {
+      if (inDuel && hit?.closest(".own-hand")) {
+        if (current.arc.current?.preview(g.card.cardId, g.x, g.y)) return "reordering";
+      } else current.arc.current?.clear();
+    }
+    return inDuel && hit?.closest(".battlefield.home") && current.canPlay(g.card) ? "playTarget" : "dragging";
+  }
+
   function animate(now: number) {
     frame.current = 0;
     const g = gesture.current;
-    if (g?.lifted && floating.current && paint(floating.current, g, now)) frame.current = requestAnimationFrame(animate);
+    if (!g?.lifted || !floating.current) return;
+    if (g.moved) {
+      g.area = classify(g);
+      g.moved = false;
+    }
+    if (paint(floating.current, g, now)) frame.current = requestAnimationFrame(animate);
+  }
+  function schedule() {
+    if (!frame.current) frame.current = requestAnimationFrame(animate);
   }
 
-  function finish(kind: "click" | "abort" | "returning" | "landing") {
+  function finish(kind: Finish) {
     const g = gesture.current;
     if (!g) return;
     gesture.current = undefined;
     cancelAnimationFrame(frame.current);
     frame.current = 0;
     if (kind !== "click") swallowClick.current = true;
+    if (!g.lifted && g.resumeReturn && g.returning?.playState === "paused") g.returning.play();
     if (g.lifted && (kind === "returning" || kind === "landing") && floating.current) {
       release.current = prepareCardRelease(floating.current, g.source, g.grip, { x: g.x, y: g.y }, kind);
     }
-    if (g.source.hasPointerCapture(g.pointerId)) g.source.releasePointerCapture(g.pointerId);
+    latest.current.arc.current?.clear();
+    delete g.source.dataset.gripState;
+    if (g.duel.hasPointerCapture(g.pointerId)) g.duel.releasePointerCapture(g.pointerId);
+    if (kind === "revoked") {
+      // A fan exit in this commit can start at the live pose even when its
+      // layout effect runs after the board cleared the interaction.
+      const lastPose = currentPoses.get(g.source);
+      requestAnimationFrame(() => {
+        if (currentPoses.get(g.source) === lastPose) currentPoses.delete(g.source);
+      });
+    } else {
+      currentPoses.delete(g.source);
+    }
     setDragging(undefined);
   }
 
   useLayoutEffect(() => {
+    latest.current = config;
     const g = gesture.current;
-    if (g && (g.card.gameId !== gameId || g.card.promptId !== promptId || !g.source.isConnected || !g.source.draggable)) {
-      finish("abort");
-    }
+    if (!g) return;
+    if (!config.enabled || g.card.gameId !== config.gameId || g.scope !== config.scope) finish("abort");
+    else if (!g.source.isConnected || !config.isPresent(g.card) || g.incarnation !== config.incarnation?.(g.card)) finish("revoked");
+    else if (g.lifted) { g.moved = true; schedule(); }
   });
   useLayoutEffect(() => {
     const g = gesture.current, ghost = floating.current;
@@ -84,7 +150,8 @@ export function useCardDrag(gameId: string, promptId: number | undefined) {
       ghost.style.width = g.grip.width + "px";
       ghost.style.height = g.grip.height + "px";
       ghost.style.transformOrigin = `${g.grip.x}px ${g.grip.y}px`;
-      animate(performance.now());
+      paint(ghost, g, performance.now());
+      schedule();
     } else {
       release.current?.();
       release.current = undefined;
@@ -92,16 +159,75 @@ export function useCardDrag(gameId: string, promptId: number | undefined) {
   }, [dragging]);
 
   useEffect(() => {
+    const move = (event: PointerEvent) => {
+      const g = gesture.current;
+      if (!g || event.pointerId !== g.pointerId) return;
+      const x = event.clientX, y = event.clientY, now = performance.now();
+      if (!g.lifted) {
+        const threshold = event.pointerType === "touch" ? tuning.touchThreshold : tuning.mouseThreshold;
+        if (Math.hypot(x - g.startX, y - g.startY) < threshold) return;
+        g.lifted = true; g.frameTime = now;
+        g.returning?.cancel();
+        // Capture on the stable table; a reorder may move the source node.
+        g.duel.setPointerCapture(event.pointerId);
+        g.source.dataset.gripState = "dragging";
+        latest.current.onLift();
+        setDragging(g.card);
+      }
+      if (x !== g.x || y !== g.y) {
+        const elapsed = Math.max(4, now - g.lastMove);
+        g.velocityX = (x - g.x) / elapsed;
+        g.velocityY = (y - g.y) / elapsed;
+        g.lastMove = now;
+        g.x = x; g.y = y; g.moved = true;
+      }
+      // Pointer position and hit tests use the current raw sample. One frame
+      // services all samples, separately integrating only the card's attitude.
+      schedule();
+    };
+    const up = (event: PointerEvent) => {
+      const g = gesture.current;
+      if (!g || event.pointerId !== g.pointerId) return;
+      if (!g.lifted) { finish("click"); return; }
+      g.x = event.clientX; g.y = event.clientY;
+      const current = latest.current;
+      if (!current.enabled || !current.isPresent(g.card) || g.incarnation !== current.incarnation?.(g.card)) { finish("revoked"); return; }
+      g.area = classify(g);
+      if (floating.current) paint(floating.current, g, performance.now());
+      if (g.area === "reordering") current.arc.current?.commit(g.card.cardId, g.x, g.y);
+      if (g.area === "playTarget") { finish("landing"); current.onPlay(g.card); }
+      else finish("returning");
+    };
     const cancel = () => finish("returning");
+    const pointerCancel = (event: PointerEvent) => { if (gesture.current?.pointerId === event.pointerId) cancel(); };
+    const lost = (event: PointerEvent) => {
+      if (gesture.current?.duel === event.target && event.pointerId === gesture.current.pointerId) cancel();
+    };
     const escape = (event: KeyboardEvent) => {
       if (event.key === "Escape" && gesture.current) { event.preventDefault(); cancel(); }
     };
+    window.addEventListener("pointermove", move, true);
+    window.addEventListener("pointerup", up, true);
+    window.addEventListener("pointercancel", pointerCancel, true);
+    window.addEventListener("lostpointercapture", lost, true);
     window.addEventListener("blur", cancel);
     window.addEventListener("resize", cancel);
     document.addEventListener("visibilitychange", cancel);
     document.addEventListener("keydown", escape);
     return () => {
+      const g = gesture.current;
+      if (g) {
+        currentPoses.delete(g.source);
+        if (!g.lifted && g.resumeReturn && g.returning?.playState === "paused") g.returning.play();
+        delete g.source.dataset.gripState;
+        if (g.duel.hasPointerCapture(g.pointerId)) g.duel.releasePointerCapture(g.pointerId);
+      }
+      gesture.current = undefined;
       cancelAnimationFrame(frame.current);
+      window.removeEventListener("pointermove", move, true);
+      window.removeEventListener("pointerup", up, true);
+      window.removeEventListener("pointercancel", pointerCancel, true);
+      window.removeEventListener("lostpointercapture", lost, true);
       window.removeEventListener("blur", cancel);
       window.removeEventListener("resize", cancel);
       document.removeEventListener("visibilitychange", cancel);
@@ -109,68 +235,34 @@ export function useCardDrag(gameId: string, promptId: number | undefined) {
     };
   }, []);
 
-  function handlers(card: DragCard, onLift: () => void, onDrop: () => void) {
+  function handlers(card: DragCard) {
     return {
-      draggable: true,
+      draggable: false,
+      "data-card-grip": true,
       onDragStart: (event: DragEvent) => event.preventDefault(),
-      onPointerDown(event: PointerEvent<HTMLButtonElement>) {
-        if (event.button !== 0 || !event.isPrimary || gesture.current) return;
-        const source = event.currentTarget;
-        const x = event.clientX, y = event.clientY;
-        source.setPointerCapture(event.pointerId);
-        gesture.current = { card, source, grip: gripAt(source, x, y), hand: source.closest(".hand"), pointerId: event.pointerId,
-          startX: x, startY: y, x, y, lastMove: performance.now(), frameTime: 0, lifted: 0, leftHand: false,
-          velocityX: 0, velocityY: 0, tiltX: 0, tiltY: 0 };
-      },
-      onPointerMove(event: PointerEvent<HTMLButtonElement>) {
-        const g = gesture.current;
-        if (!g || event.pointerId !== g.pointerId) return;
-        const x = event.clientX, y = event.clientY, now = performance.now();
-        if (!g.lifted) {
-          if (Math.hypot(x - g.startX, y - g.startY) < (event.pointerType === "touch" ? 8 : 5)) return;
-          g.lifted = g.frameTime = now;
-          onLift();
-          setDragging(g.card);
-        }
-        const dt = Math.max(4, now - g.lastMove);
-        if (g.x !== x || g.y !== y) {
-          g.velocityX = (x - g.x) / dt;
-          g.velocityY = (y - g.y) / dt;
-          g.lastMove = now;
-        }
-        g.x = x; g.y = y;
-        if (floating.current) {
-          paint(floating.current, g, now);
-          if (!frame.current) frame.current = requestAnimationFrame(animate);
-        }
-        if (g.hand) {
-          const inside = g.hand.contains(document.elementFromPoint(x, y));
-          if (inside && g.leftHand) finish("returning");
-          else if (!inside) g.leftHand = true;
-        }
-      },
-      onPointerUp(event: PointerEvent<HTMLButtonElement>) {
-        const g = gesture.current;
-        if (!g || event.pointerId !== g.pointerId) return;
-        if (!g.lifted) { finish("click"); return; }
-        g.x = event.clientX; g.y = event.clientY;
-        if (floating.current) paint(floating.current, g, performance.now());
-        const target = document.elementFromPoint(g.x, g.y);
-        const drop = target?.closest(".battlefield.home") && g.source.closest(".duel")?.contains(target);
-        finish(drop ? "landing" : "returning");
-        if (drop) onDrop();
-      },
-      onPointerCancel(event: PointerEvent<HTMLButtonElement>) {
-        if (event.pointerId === gesture.current?.pointerId) finish("returning");
-      },
-      onLostPointerCapture(event: PointerEvent<HTMLButtonElement>) {
-        if (event.pointerId === gesture.current?.pointerId) finish("returning");
+      onPointerDown(event: ReactPointerEvent<HTMLButtonElement>) {
+        const current = latest.current;
+        if (event.button !== 0 || !event.isPrimary || gesture.current || !current.enabled || !current.isPresent(card)) return;
+        const source = event.currentTarget, duel = source.closest<HTMLElement>(".duel");
+        if (!duel) return;
+        const returning = source.getAnimations().find(a => a.id === "physical-card-return" && (a.playState === "running" || a.playState === "paused"));
+        const resumeReturn = returning?.playState === "running";
+        if (resumeReturn) returning.pause();
+        const x = event.clientX, y = event.clientY, grip = measureGrip(source, { x, y });
+        if (!grip) { if (resumeReturn) returning.play(); return; }
+        const now = performance.now();
+        source.dataset.gripState = "pressed";
+        gesture.current = { card, scope: current.scope, incarnation: current.incarnation?.(card), returning, resumeReturn, source, grip, duel,
+          pointerId: event.pointerId, startX: x, startY: y, x, y,
+          lastMove: now, frameTime: now, lifted: false, velocityX: 0, velocityY: 0, lift: spring(0),
+          pitch: spring(0), yaw: spring(0), twist: spring(grip.angle * 180 / Math.PI), scale: spring(grip.scale),
+          area: "dragging", moved: true };
       },
     };
   }
 
   return { dragging, floating, handlers, clickGuard: {
-    onPointerDownCapture: (event: PointerEvent) => { if (event.isPrimary) swallowClick.current = false; },
+    onPointerDownCapture: (event: ReactPointerEvent) => { if (event.isPrimary) swallowClick.current = false; },
     onClickCapture: (event: MouseEvent) => {
       if (swallowClick.current && event.detail !== 0) {
         swallowClick.current = false;

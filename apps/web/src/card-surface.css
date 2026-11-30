@@ -1,0 +1,105 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* SPDX-FileCopyrightText: 2026 Hexproof contributors */
+
+/* The positioning layer preserves depth. Only the paper faces clip their texture. */
+.card-surface {
+  position: absolute;
+  inset: 0;
+  display: block;
+  pointer-events: none;
+  user-select: none;
+  border-radius: inherit;
+  transform-style: preserve-3d;
+  box-shadow: 0 calc(1px + 8px * var(--card-lift, 0)) calc(2px + 11px * var(--card-lift, 0))
+    rgb(0 0 0 / calc(.24 + .12 * var(--card-lift, 0)));
+}
+.card-paper-edge, .card-paper-front, .card-paper-back, .card-surface-state,
+.card-texture, .card-coating, .card-reflection, .card-texture-back {
+  display: block;
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+}
+.card-paper-edge {
+  background: #393637;
+  box-shadow: 0 1px 0 #393435, inset 0 1px 0 #8b8381;
+  transform: translateZ(-.5px);
+}
+.card-paper-front, .card-paper-back {
+  backface-visibility: hidden;
+  overflow: hidden;
+  background-color: #242224;
+}
+.card-paper-front { transform: translateZ(.55px); }
+.card-paper-back { transform: rotateY(180deg) translateZ(.65px); }
+.card-surface .table-card-image { border-radius: inherit; object-fit: contain; }
+.card-coating { box-shadow: inset 0 0 0 1px rgb(232 223 213 / .13); }
+.card-reflection {
+  background: radial-gradient(ellipse at var(--card-light-x, 36%) var(--card-light-y, 16%),
+    rgb(248 242 230 / .62), transparent 72%);
+  opacity: var(--card-sheen, .025);
+}
+.card-surface[data-external] .card-texture { filter: saturate(.78) brightness(.95); }
+.card-surface[data-external] .card-coating {
+  background: rgb(99 79 115 / .09);
+  box-shadow: inset 0 0 0 1.5px rgb(164 146 178 / .7);
+}
+.card-surface[data-unavailable] .card-zone-tag { color: #d1cbd5; background: #514956; }
+.card-zone-tag {
+  position: absolute;
+  bottom: 3.2%;
+  left: 50%;
+  transform: translate3d(-50%, 0, .85px);
+  display: block;
+  max-width: 94%;
+  padding: .14em .45em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  border-radius: .3em;
+  background: #44374f;
+  color: #f1eaf7;
+  font: 600 clamp(8px, .76vw, 11px)/1.2 var(--font-body);
+  letter-spacing: .012em;
+}
+.card-surface-state { transform: translateZ(1px); }
+.duel .table-card:has(> .card-surface), .duel .floating-hand-card, .duel .moving-card, .duel .card-release {
+  overflow: visible;
+  padding: 0;
+  transform-style: preserve-3d;
+}
+.duel .floating-hand-card, .duel .moving-card, .duel .card-release { border: 0; background: transparent; }
+.duel .card-release { position: fixed; top: 0; left: 0; pointer-events: none; will-change: transform; z-index: 7; }
+.duel [data-held-release] { visibility: hidden; }
+.card-spell-face {
+  container-type: inline-size;
+  position: absolute;
+  inset: 0;
+  display: block;
+  padding: 6%;
+  isolation: isolate;
+  background: linear-gradient(150deg, #829093, #c2c4bc 44%, #787c81);
+  border-radius: inherit;
+  color: #1e2224;
+  text-align: left;
+  overflow: hidden;
+}
+.card-spell-face .spell-face-title {
+  display: flex;
+  gap: 3%;
+  justify-content: space-between;
+  align-items: baseline;
+  font: 700 9cqi/1.05 Georgia, serif;
+}
+.card-spell-face .spell-face-cost { font: 700 7.5cqi/1.1 var(--font-body); white-space: nowrap; }
+.card-spell-face .spell-face-type { display: block; margin-block: 20% 5%; font: 700 7cqi/1.1 Georgia, serif; }
+.card-spell-face .spell-face-rules { display: block; white-space: pre-line; font: 500 7.5cqi/1.2 Georgia, serif; }
+.inspection > .card-spell-face {
+  position: relative;
+  inset: auto;
+  aspect-ratio: 63 / 88;
+}
+
+.duel .own-hand:has([data-returning]) { overflow: visible; z-index: 6; }
+.physical-arc > [data-arc-key]:has([data-returning]) { z-index: 1002 !important; }
+.duel .moving-card { transform-origin: 0 0; }

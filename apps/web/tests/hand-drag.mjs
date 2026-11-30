@@ -4,6 +4,7 @@
 import assert from "node:assert/strict";
 import { EventEmitter, once } from "node:events";
 import { chromium } from "playwright-core";
+import { checkArcLifecycle } from "./arc-lifecycle.mjs";
 
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM ?? "/usr/bin/chromium",
   args: ["--no-sandbox", "--disable-dev-shm-usage"] });
@@ -51,21 +52,19 @@ try {
   async function frame() { await page.evaluate(() => new Promise(requestAnimationFrame)); }
   // A zero-size, non-interactive marker measures the *projected* point on the
   // painted face, including its fan rotation, scale, perspective and tilt.
-  const anchor = (element) => element.evaluate((face) => {
+  let gripPoint = [.78, .74];
+  const anchor = (element) => element.evaluate((face, [u, v]) => {
     let mark = face.querySelector("[data-measure-grip]");
     if (!mark) {
       mark = document.createElement("span");
       mark.setAttribute("data-measure-grip", "");
-      mark.style.cssText = "position:absolute;left:78%;top:74%;width:0;height:0;pointer-events:none";
+      mark.style.cssText = "position:absolute;width:0;height:0;pointer-events:none";
       face.append(mark);
     }
+    mark.style.left = u * 100 + "%"; mark.style.top = v * 100 + "%";
     const { x, y } = mark.getBoundingClientRect();
     return { x, y };
-  });
-  const tilt = () => floating.evaluate((face) => {
-    const matrix = new DOMMatrixReadOnly(getComputedStyle(face).transform);
-    return { x: Math.atan2(matrix.m23, matrix.m33) * 180 / Math.PI, y: Math.atan2(matrix.m13, matrix.m33) * 180 / Math.PI };
-  });
+  }, gripPoint);
   const point = (x, y) => ({ x: Math.round(x), y: Math.round(y) });
   const move = ({ x, y }) => page.mouse.move(x, y);
   let maxGripError = 0;
@@ -75,9 +74,24 @@ try {
     maxGripError = Math.max(error, maxGripError);
     assert.ok(error <= 2.5, `grip drifted ${error.toFixed(2)}px at ${JSON.stringify(pointer)}`);
   }
+  // Layout springs update CSS from requestAnimationFrame; getAnimations() only
+  // sees WAAPI, so sample the actual rendered source until it has come to rest.
+  async function waitForRest() {
+    await source.evaluate(async (el) => {
+      let prev, same = 0;
+      for (let i = 0; i < 200; i++) {
+        await new Promise(requestAnimationFrame);
+        const value = getComputedStyle(el).transform;
+        same = prev === value ? same + 1 : 0;
+        if (same >= 3) return;
+        prev = value;
+      }
+      throw Error("hand pose failed to settle");
+    });
+  }
   async function grab() {
     await source.hover();
-    await source.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished.catch(() => {}))));
+    await waitForRest();
     const at = await anchor(source);
     await move(at);
     await page.mouse.down();
@@ -93,15 +107,40 @@ try {
   const center = point(field.x + field.width / 2, field.y + field.height / 2);
   async function stroke(start, dx, dy, steps) {
     let p = start;
-    const angles = [];
+    // Sample grip and rotation inside a rendered frame. Multiple Playwright
+    // readbacks between moves can turn a fast stroke into disconnected taps on
+    // a busy runner (and record the card after its inertia already decayed).
+    await page.evaluate(() => {
+      const samples = [];
+      let pending = 0, x, y;
+      const read = () => {
+        pending = 0;
+        const face = document.querySelector(".floating-hand-card");
+        const grip = face.querySelector("[data-measure-grip]").getBoundingClientRect();
+        const m = new DOMMatrixReadOnly(getComputedStyle(face).transform);
+        samples.push({ error: Math.hypot(grip.x - x, grip.y - y),
+          pitch: Math.atan2(m.m23, m.m33) * 180 / Math.PI, angle: Math.atan2(m.m13, m.m33) * 180 / Math.PI });
+      };
+      const capture = event => {
+        x = event.clientX; y = event.clientY;
+        if (!pending) pending = requestAnimationFrame(read);
+      };
+      window.addEventListener("pointermove", capture);
+      window.finishStroke = () => {
+        window.removeEventListener("pointermove", capture);
+        return samples;
+      };
+    });
     for (let i = 0; i < steps; i++) {
       p = point(p.x + dx, p.y + dy);
       await move(p);
-      await frame();
-      await checkGrip(p);
-      angles.push(await tilt());
     }
-    return { point: p, angle: angles.at(-1).y, pitch: angles.at(-1).x, firstAngle: angles[0].y };
+    await frame();
+    const samples = await page.evaluate(() => window.finishStroke());
+    assert.ok(samples.length >= 2);
+    maxGripError = Math.max(maxGripError, ...samples.map(s => s.error));
+    assert.ok(maxGripError <= 2.5, `material point drifted ${maxGripError.toFixed(2)}px`);
+    return { point: p, ...samples.at(-1), firstAngle: samples[0].angle };
   }
   async function settleTilt() {
     await page.waitForFunction(() => {
@@ -120,10 +159,12 @@ try {
   }
 
   const fanTransform = () => source.evaluate((el) => getComputedStyle(el).transform);
+  await waitForRest();
   const restingFan = await fanTransform();
   await grab();
   await move(center);
   await settleTilt();
+  await anchor(floating);
   const slow = await stroke(center, 2, 0, 9);
   const fast = await stroke(slow.point, 36, -5, 7);
   const reversed = await stroke(fast.point, -36, 5, 10);
@@ -148,9 +189,25 @@ try {
   await source.locator("..").locator("[data-returning]").waitFor();
   await floating.waitFor({ state: "detached" });
   await page.waitForFunction(() => !document.querySelector(".own-hand [data-returning]"));
+  await waitForRest();
   assert.equal(await fanTransform(), restingFan, "an invalid drop must restore the original fan angle");
   assert.equal(responses.length, 0);
 
+  // Verify grip preservation for the middle, an exposed edge and a corner.
+  // Each cancellation is visual and leaves both priority and hand order alone.
+  for (gripPoint of [[.5, .5], [.95, .5], [.94, .12]]) {
+    await grab();
+    await move(center);
+    await frame();
+    await checkGrip(center);
+    await page.keyboard.press("Escape");
+    await page.mouse.up();
+    await floating.waitFor({ state: "detached" });
+    await page.waitForFunction(() => !document.querySelector("[data-returning]"));
+    assert.equal(responses.length, 0);
+  }
+
+  gripPoint = [.78, .74];
   await grab();
   const below = { x: edge.x, y: edge.y + 2 };
   await move(below);
@@ -178,8 +235,33 @@ try {
   await page.locator('.own-hand [data-card-id="mountain"]').click();
   await frame();
   assert.equal(responses.length, 4, "a card without a play option must not cast");
-  assert.deepEqual(errors, []);
+  const input = await page.context().newCDPSession(page);
+  await input.send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 1 });
+  try {
+    gripPoint = [.78, .6];
+    await source.hover(); await waitForRest();
+    const contact = await anchor(source);
+    const touch = (type, where) => input.send("Input.dispatchTouchEvent", {
+      type, touchPoints: where ? [{ x: where.x, y: where.y, id: 1, radiusX: 1, radiusY: 1 }] : [],
+    });
+    await touch("touchStart", contact);
+    await touch("touchMove", point(contact.x + 5, contact.y));
+    await frame();
+    assert.equal(await floating.count(), 0, "5px touch movement remains a press");
+    const held = point(contact.x + 18, contact.y - 3);
+    await touch("touchMove", held);
+    await floating.waitFor(); await frame();
+    await checkGrip(held);
+    await touch("touchCancel");
+    await floating.waitFor({ state: "detached" });
+    assert.equal(responses.length, 4, "cancelling touch must not send a response");
+  } finally {
+    await input.send("Emulation.setTouchEmulationEnabled", { enabled: false });
+    await input.detach();
+  }
   console.log(`PASS actual pointer input, maximum grip error ${maxGripError.toFixed(2)}px; ` +
     `tilt slow ${slow.angle.toFixed(2)}°, fast ${fast.angle.toFixed(2)}°, reversal ${reversed.angle.toFixed(2)}°; ` +
-    "rest, return, edge hit tests, click, Forge target and payment decisions");
+    "corner/center/edge grip, rest, return, touch cancellation, hit tests, click, target and payment decisions");
+  await checkArcLifecycle({ page, game, send, prompt, responses });
+  assert.deepEqual(errors, []);
 } finally { await browser.close(); }

@@ -1,0 +1,28 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* SPDX-FileCopyrightText: 2026 Hexproof contributors */
+
+.own-hand:has(.physical-arc) { overflow: clip; }
+.own-hand:has([data-revoked-in-grip]) { overflow: visible; z-index: 4; }
+.own-hand .physical-arc {
+  --arc-width: clamp(64px, min(8.9vw, 13.6dvh), 122px);
+  --arc-height: calc(var(--arc-width) * 1.39);
+  --arc-top: clamp(36px, 4.6dvh, 50px);
+  display: block; position: relative; isolation: isolate; width: 100%; min-width: 0;
+  height: calc(var(--arc-height) + var(--arc-top) + 30px);
+  margin: 0; padding: 0; touch-action: pan-y;
+}
+.own-hand .physical-arc > [data-arc-key] {
+  position: absolute; top: var(--arc-top); left: calc(50% - var(--arc-width) / 2);
+  width: var(--arc-width); height: var(--arc-height); pointer-events: none;
+}
+.own-hand .physical-arc .card-slot {
+  --card-width: var(--arc-width); --card-height: var(--arc-height);
+  margin: 0; position: relative; width: 100%; height: 100%; pointer-events: none;
+}
+.own-hand .physical-arc .table-card {
+  transition: none; transform-origin: center; touch-action: none; pointer-events: auto;
+}
+.own-hand .physical-arc [data-arc-moving] .table-card { will-change: transform; }
+.own-hand .physical-arc [inert] .table-card, .own-hand .physical-arc .card-slot[data-dragging] .table-card {
+  pointer-events: none;
+}

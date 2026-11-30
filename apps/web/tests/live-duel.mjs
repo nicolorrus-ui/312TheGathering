@@ -281,16 +281,14 @@ async function verifyCardInteraction(peer, card) {
     await floating.waitFor({ timeout: 4500 });
     await page.mouse.move(handX, handY, { steps: 8 });
     await page.mouse.move(handX, handY);
-    await floating.waitFor({ state: "hidden", timeout: 4500 });
-    await page.mouse.move(fieldX, fieldY, { steps: 8 });
-    await page.mouse.move(fieldX, fieldY);
+    await floating.waitFor({ state: "visible", timeout: 4500 });
   } finally {
     await page.mouse.up();
   }
   await floating.waitFor({ state: "hidden", timeout: 4500 });
-  assert.equal(peer.responseCount, responses, "returning a dragged card to the hand must cancel the gesture");
+  assert.equal(peer.responseCount, responses, "releasing in the hand must only change local ordering");
   assert.equal(await card.getAttribute("data-actionable"), "true", "the canceled card remains playable");
-  console.log("Verified centered hover art, floating drag, and drag cancellation");
+  console.log("Verified centered hover art, continuous drag on hand re-entry, and local-only release");
 }
 
 async function act(peer, opponent) {

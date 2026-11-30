@@ -72,6 +72,11 @@ baseline isolation, process-local retry bounds and wire/operational budgets.
   are supported product behavior. Catalog-backed work and image decoding stay
   off the UI thread, bounded by the relevant cache/import contracts. Application
   and card-data releases remain separate.
+- In the club web client the hand order belongs to the player’s browser. Forge
+  supplies private, persistent permissions to use non-hand cards. The hub joins
+  each grant to the recipient’s visible objects. A fresh action from the
+  deciding seat’s live prompt is required to submit a play. One visual fan
+  displays both groups. See [club hand interaction](club-hand-interaction.md).
 - Preserve current fixed/default and optional glass appearance contracts.
   Removed palette/theme experiments are not supported preferences. Motion is
   projected presentation and cannot invent game state, hidden identities or
