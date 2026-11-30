@@ -43,6 +43,7 @@ public final class NativePriorityRegressionTest {
                 necrodominance(base, scenario);
             activationInResponse(base);
             opposingTriggerOnCast(base);
+            NativePriorityTargetScenarios.run(base);
         }
     }
 
@@ -283,6 +284,7 @@ public final class NativePriorityRegressionTest {
                 case "optional-payment" -> {
                     candidate = NativeSession.cardId(card(session.game, owner, "Into the Roil", ZoneType.Hand));
                     card(session.game, owner, "Forest", ZoneType.Battlefield);
+                    card(session.game, session.game.getPlayers().get(1), "Memnite", ZoneType.Battlefield);
                     expected = false;
                 }
                 default -> throw new IllegalArgumentException("Unknown priority scenario");

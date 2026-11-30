@@ -171,18 +171,26 @@ async function endStepShortcut() {
   });
   await button("Cancel auto-pass").waitFor();
   await button("Cancel auto-pass").click();
-  await silent(async () => { snapshot(); await prompt("auto-pass", { priorityActions: "manaOnly" }); });
+  await silent(async () => { snapshot({ stack: [{ id: "my-trigger", controllerSeat: 0, text: "Trigger" }] });
+    await prompt("auto-pass", { priorityActions: "other" }); });
   await answer(() => press("Space"), pass);
   await silent(async () => { snapshot({ step: "upkeep" }); await prompt("auto-pass"); });
   await answer(() => press("p"), pass);
   await answer(async () => { snapshot({ step: "draw", stepId: 11 }); await prompt("auto-pass", { priorityActions: "other" }); }, pass);
   await silent(async () => { snapshot({ stepId: 12, phaseId: 6 }); await prompt("auto-pass", { priorityActions: "none" }); });
   await answer(() => press("Enter"), pass);
-  // Arrivals interrupt even when one object replaces another and the stack count stays fixed.
+  // During T our trigger can arrive on the opponent's turn while they hold priority.
+  // A later batch of triggers from both players still interrupts with ours on top.
   const stack = id => [{ id, controllerSeat: 1, text: "Ability" }];
-  await silent(async () => { snapshot({ stack: stack("first") }); await prompt("auto-pass"); });
+  const turn = { activeSeat: 1 };
+  await silent(async () => { snapshot({ ...turn, stack: stack("first") }); await prompt("auto-pass"); });
   await answer(() => press("t"), pass);
-  await silent(async () => { snapshot({ stack: stack("second") }); await prompt("auto-pass", { priorityActions: "none" }); });
+  const myTrigger = { id: "second", controllerSeat: 0, text: "My new ability" };
+  await silent(() => snapshot({ ...turn, prioritySeat: 1, promptFollows: false, stack: [myTrigger] }));
+  await answer(async () => { snapshot({ ...turn, stack: [myTrigger] }); await prompt("auto-pass"); }, pass);
+  await button("Cancel auto-pass").waitFor();
+  await silent(async () => { snapshot({ ...turn, stack: [{ ...myTrigger, id: "third" }, ...stack("their-trigger")] });
+    await prompt("auto-pass"); });
   await answer(() => press("Space"), pass);
   await silent(async () => { snapshot(); await prompt("auto-pass"); });
   await answer(() => press("t"), pass);
@@ -227,7 +235,7 @@ async function policyInterrupts() {
   await button("My turn · Draw stop").click();
   await silent(() => at("upkeep", 12, "other"));
   await answer(() => press("p"), pass);
-  await silent(() => at("draw", 13, "none"));
+  await silent(() => at("draw", 13, "other", { stack: [{ id: "draw-trigger", controllerSeat: 0, text: "Draw trigger" }] }));
   await answer(() => press("Space"), pass);
   // Releasing this priority explicitly doesn't remove a permanent stop for the next priority.
   await silent(() => at("draw", 13, "manaOnly"));
@@ -253,8 +261,8 @@ async function stackResponseStop() {
   const { page, snapshot, prompt, button, hold, answer, silent, press, close } = await duel();
   const pass = { responseId: "$pass" };
   const settings = page.getByText("Priority settings", { exact: true });
-  const publish = id => {
-    snapshot({ stack: [{ id, controllerSeat: 1, text: "Opponent's ability" }] });
+  const publish = (id, controllerSeat = 1) => {
+    snapshot({ stack: [{ id, controllerSeat, text: "Ability" }] });
     return prompt("auto-pass", { priorityActions: "other" });
   };
   await hold.click();
@@ -262,7 +270,7 @@ async function stackResponseStop() {
   await page.getByLabel("Stop yielding for new stack objects").uncheck();
   await page.getByLabel("Keep priority to respond to stack objects").check();
   await settings.click();
-  await silent(() => publish("first"));
+  await silent(() => publish("first", 0));
   await answer(() => press("t"), pass);
   await silent(() => publish("second"));
   await button("Pass priority").and(page.locator(":enabled")).waitFor();
@@ -306,9 +314,12 @@ async function holdShortcut() {
   await hold.click();
   await checkHold(true);
 
-  const stack = controllerSeat => [{ id: "top", controllerSeat, text: "Triggered ability" }];
-  snapshot({ stack: stack(0) });
-  await prompt("auto-pass", { afterOwnStackAction: true, priorityActions: "other" });
+  const spell = { id: "own-spell", controllerSeat: 0, text: "Spell" };
+  const trigger = { id: "own-trigger", controllerSeat: 0, text: "Triggered ability" };
+  const activation = { id: "their-activation", controllerSeat: 1, text: "Activated ability" };
+  const stack = [trigger, spell];
+  snapshot({ stack });
+  await prompt("auto-pass");
   await button("Pass priority").waitFor();
   await answer(() => press("Control"), { responseId: "$pass" });
   await checkHold(false);
@@ -316,22 +327,28 @@ async function holdShortcut() {
   assert.equal(await button("Pass until stack resolves").count(), 0);
   // The opponent is choosing a response to our object. Their snapshot can
   // arrive before the clear for our already answered decision.
-  snapshot({ prioritySeat: 1, stack: stack(0), promptFollows: false });
+  snapshot({ prioritySeat: 1, stack, promptFollows: false });
   await hold.evaluate(el => el.blur()); // Space on a focused switch toggles the switch natively.
   await silent(() => press("Space"));
   await checkHold(false);
   // Their response on top restores our normal decision.
-  snapshot({ stack: [...stack(1), ...stack(0)] });
-  await prompt("auto-pass");
+  snapshot({ stack: [activation, ...stack] });
+  await silent(() => prompt("auto-pass", { afterOwnStackAction: true }));
   await button("Pass priority").waitFor();
   await answer(() => press("Space"), { responseId: "$pass" });
-  snapshot({ stack: stack(0) });
+  // Their response resolves, then our trigger resolves; both newly exposed
+  // objects receive fresh, unmarked priority windows with a spell available.
+  snapshot({ stack });
+  await answer(() => prompt("auto-pass"), { responseId: "$pass" });
+  snapshot({ stack: [spell] });
+  await answer(() => prompt("auto-pass"), { responseId: "$pass" });
+  snapshot({ stack: [spell] });
   await silent(async () => { await prompt("replacement"); await button("Pay").waitFor(); });
   await answer(() => press("Space"), { responseId: "$submit", choiceIds: ["choice:1"] });
   // An already-published ordinary priority decision can belong to the player
   // whose turn we control. Use the acting priority seat in the snapshot.
-  snapshot({ stack: stack(1), prioritySeat: 1 });
-  await answer(() => prompt("auto-pass", { afterOwnStackAction: true, priorityActions: "other" }), { responseId: "$pass" });
+  snapshot({ stack: [activation], prioritySeat: 1 });
+  await answer(() => prompt("auto-pass"), { responseId: "$pass" });
   await close();
 }
 

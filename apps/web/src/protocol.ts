@@ -16,7 +16,7 @@ export type Card = {
   annotations?: { kind: string; value: string }[];
 };
 export type Counter = { name: string; value: number };
-export type Player = { liveLibraryCounts?: Record<string, number>; seat: number; name: string; life: number; manaPool: Counter[]; status: string };
+export type Player = { liveLibraryCounts?: Record<string, number>; seat: number; controllingSeat?: number; name: string; life: number; manaPool: Counter[]; status: string };
 export type Zone = { zone: string; ownerSeat: number; count: number; cards: Card[] };
 export type ExternalPlayable = {
   id: string; objectId: string; zone: string; permissionSeat: number; card: Card;

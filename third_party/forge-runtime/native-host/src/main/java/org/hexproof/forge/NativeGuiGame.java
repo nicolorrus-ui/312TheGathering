@@ -79,6 +79,13 @@ final class NativeGuiGame implements InvocationHandler {
             }
             case "getAbilityToPlay" -> {
                 @SuppressWarnings("unchecked") List<SpellAbilityView> abilities = (List<SpellAbilityView>) a[1];
+                if (human.getInputProxy().getInput() instanceof InputPassPriority
+                        && human instanceof NativeDecisionController controller) {
+                    abilities = abilities.stream().filter(view -> {
+                        var ability = controller.abilityFor(view);
+                        return ability == null || NativePriority.hasPossibleTargets(ability);
+                    }).toList();
+                }
                 // Match the native desktop's public click behavior. A lone
                 // ability already represents the action the player selected.
                 Object result;
@@ -276,7 +283,9 @@ final class NativeGuiGame implements InvocationHandler {
                 if (!paying) {
                     // Use the same native ability list as InputPassPriority.
                     // This includes land faces and spells cast from exile.
-                    var abilities = c.getAllPossibleAbilities(owner(), true);
+                    var offered = c.getAllPossibleAbilities(owner(), true);
+                    var abilities = offered.stream().filter(NativePriority::hasPossibleTargets).toList();
+                    if (!offered.isEmpty() && abilities.isEmpty()) continue;
                     priorityAbilities.addAll(abilities);
                     if (abilities.isEmpty()) unclassifiedAction = true;
                     if (!abilities.isEmpty() && abilities.stream().allMatch(SpellAbility::isManaAbility))
@@ -284,6 +293,9 @@ final class NativeGuiGame implements InvocationHandler {
                     if (!abilities.isEmpty()) {
                         var ability = abilities.get(0);
                         actionType = ability.isLandAbility() ? "playLand" : ability.isSpell() ? "cast" : "activateAbility";
+                        if (ability != offered.getFirst())
+                            description = Localizer.getInstance().getMessage(ability.isLandAbility() ? "lblPlayLand"
+                                    : ability.isSpell() ? "lblCastSpell" : "lblActivateAbility");
                     }
                 }
                 action.addProperty("type", actionType);

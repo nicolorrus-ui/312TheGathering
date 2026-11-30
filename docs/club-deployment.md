@@ -138,8 +138,8 @@ choice when you reconnect to the same room in that tab.
 
 Press **E** or choose **Until end step** to stop at the end step. Choose
 **Until end of turn** or press **T** to stop at your first priority of the
-next turn. Both work on either player's turn. A phase stop, a new stack object
-with response stops enabled, or a decision that needs your input can end
+next turn. Both work on either player's turn. A phase stop, a new opposing
+stack object with response stops enabled, or a decision that needs your input can end
 the yield earlier. For example, declaring blockers returns control to you.
 Your usual priority policy resumes after you answer. **Cancel auto-pass**
 and **Hold priority** also end the yield.
@@ -153,13 +153,17 @@ source. Each usable type of floating mana has one button. Click a symbol to spen
 one mana of that type. **Undo** appears when Forge can reverse the most recent
 payment choice.
 
-With **Hold priority** off, your selected auto-pass policy controls ordinary
-priority. In Smart or Conservative mode, **Pass once after casting or
-activating** can pass your next priority once Forge confirms your spell or
-activated ability entered the stack. A phase stop or a retained stack response
-can keep that window open. Your opponent gets their usual response window.
-Turn on Hold to retain your own priority. You still choose targets and pay
-costs when casting or activating.
+With **Hold priority** off, Smart and Conservative modes default to **Pass
+when your spell or ability is on top**. This covers triggered abilities and
+your objects that return to the top after an opponent's response resolves.
+You can respond to the opponent's spell or ability when Forge offers an action.
+A phase stop, Hold, or **Keep priority to respond to stack objects** can retain
+the window for your own response. You still choose targets and pay costs.
+
+Forge checks required targets when offering a cast. For example, Force of
+Negation needs a noncreature spell on the stack to be a playable response.
+An affordable alternative cost still requires that target. If eligibility
+depends on a later choice such as the value of X, Forge checks it during casting.
 
 Auto Pay first tries to leave enough
 mana to cast the most spells from your remaining hand together. Ties favor

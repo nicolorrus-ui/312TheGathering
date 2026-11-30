@@ -60,7 +60,7 @@ export function yieldLabel(target: YieldTarget) {
 
 // Check on every authoritative snapshot, including publications where only the other seat can act.
 // A stop observed before our actual priority is latched by the controller.
-export function progressYield(run: Yield, game: Snapshot, seat: number, stopOnNewStack: boolean): {
+export function progressYield(run: Yield, game: Snapshot, seat: number, settings: PrioritySettings): {
   stop?: string; targetTurn?: number;
 } {
   if (run.gameId !== game.gameId || run.roomId !== game.roomId || run.seat !== seat || !game.stepId || !game.phaseId || game.stepId < run.stepId ||
@@ -68,8 +68,15 @@ export function progressYield(run: Yield, game: Snapshot, seat: number, stopOnNe
     return { stop: "Turn sequence changed" };
   const { target } = run;
   if (target.kind === "stack" && !game.stack.some(item => item.id === target.id)) return { stop: "Stack object left" };
-  if (stopOnNewStack && [...game.stack, ...(game.transientStack ?? [])].some(item => !run.stackIds.has(item.id)))
-    return { stop: "New stack object" };
+  if (settings.stopOnNewStack || settings.retainStackPriority) {
+    // A publication can contain both players' triggers. During a controlled turn
+    // the same recipient can decide for either player, so keep the new-object stop.
+    const passOwn = settings.afterOwn && settings.mode !== "manual" && !settings.retainStackPriority &&
+      !game.players.some(player => player.controllingSeat !== undefined);
+    const arrives = [...game.stack, ...(game.transientStack ?? [])].some(item =>
+      !run.stackIds.has(item.id) && (!passOwn || item.controllerSeat !== seat));
+    if (arrives) return { stop: "New stack object" };
+  }
   const sameTurn = game.turn === run.turn && game.activeSeat === run.activeSeat;
   if (target.kind === "step" && (!sameTurn || game.stepId !== run.stepId)) return { stop: "Next step reached" };
   if (target.kind === "phase" && (!sameTurn || game.phaseId !== run.phaseId)) return { stop: "Next phase reached" };
@@ -95,10 +102,12 @@ export function progressYield(run: Yield, game: Snapshot, seat: number, stopOnNe
   return { targetTurn };
 }
 
-export function ordinaryPass(prompt: Prompt, settings: PrioritySettings): string | undefined {
+export function ordinaryPass(prompt: Prompt, game: Snapshot, settings: PrioritySettings): string | undefined {
   if (prompt.kind !== "chooseAction" || !prompt.supported || !prompt.options.some(o => o.responseId === "$pass")) return;
   if (settings.mode === "manual") return;
-  if (settings.afterOwn && prompt.afterOwnStackAction) return "After your action";
+  // During a controlled turn the recipient makes this decision for the priority player.
+  const top = game.stack[0];
+  if (settings.afterOwn && top && top.controllerSeat === game.prioritySeat) return "Your spell or ability is on top";
   if (prompt.priorityActions === "none") return "Only pass available";
   if (settings.mode === "smart" && settings.ignoreMana && prompt.priorityActions === "manaOnly") return "Only mana abilities";
 }
