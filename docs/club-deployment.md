@@ -170,6 +170,8 @@ mana to cast the most spells from your remaining hand together. Ties favor
 access to more colors, then sources that cost less life to use later. The
 search has a work limit for large boards. Forge checks the payment and handles
 mana abilities with costs that depend on other permanents.
+Click `>` above the stack to hide it, or `<` at the right edge to show it
+again. Once the stack empties, the next spell or ability appears expanded.
 Spells and abilities overlap directly on the battlefield at the right-hand edge,
 centered vertically. The newest object is on the right and covers the older objects
 to its left. Hover over an exposed edge to preview an older object. Scroll

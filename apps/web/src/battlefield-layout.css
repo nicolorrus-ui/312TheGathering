@@ -2,18 +2,23 @@
 /* SPDX-FileCopyrightText: 2026 Hexproof contributors */
 
 .duel .table {
-  --field-card-width: clamp(44px, min(6.4vw, calc((100dvh - 530px) / 8.34)), 76px);
+  --field-card-width: clamp(64px, min(8vw, 10dvh), 112px);
   --field-card-height: calc(var(--field-card-width) * 1.39);
+  --field-row-height: calc(var(--field-card-height) + 8px);
+  --home-field-min: max(120px, var(--field-row-height));
+  --away-field-min: max(120px, var(--field-row-height));
 }
 @media (min-width: 571px) and (min-height: 720px) {
-  /* A developed half can use the space opposite it while the other side is empty. */
-  .table:has(.battlefield.home > .field-row:nth-child(3)) {
+  /* Give a developed side extra room while its opponent has at most one row.
+     When both sides fill up, each battlefield can scroll independently. */
+  .table:has(.battlefield > .field-row:nth-child(3)) { --developed-rows: 3; }
+  .table:has(.battlefield.home > .field-row:nth-child(2)):not(:has(.battlefield.away > .field-row:nth-child(2))) {
     --home-field-share: 1.8fr;
-    --home-field-min: calc(var(--field-card-height) * 3 + 24px);
+    --home-field-min: calc(var(--field-row-height) * var(--developed-rows, 2));
   }
-  .table:has(.battlefield.away > .field-row:nth-child(3)) {
+  .table:has(.battlefield.away > .field-row:nth-child(2)):not(:has(.battlefield.home > .field-row:nth-child(2))) {
     --away-field-share: 1.8fr;
-    --away-field-min: calc(var(--field-card-height) * 3 + 24px);
+    --away-field-min: calc(var(--field-row-height) * var(--developed-rows, 2));
   }
 }
 .duel .battlefield {

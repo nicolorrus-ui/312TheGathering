@@ -53,6 +53,10 @@ export function useDuelShortcuts(enabled: boolean) {
       const key = event.key === " " ? "Space" : event.key.length === 1 ? event.key.toUpperCase() : event.key;
       if (!["Space", "Enter", "Escape", "S", "P", "T", "E", "G", "X", "L"].includes(key)) return;
       const space = key === "Space" || key === "Enter";
+      if (space && target.closest(".stack-toggle")) {
+        if (event.repeat) event.preventDefault();
+        return;
+      }
       if ((space || key === "Escape") && target.closest(".field-settings, .priority-settings, .decision-settings")) return;
       if (target.closest(".log") && key !== "L") return;
 
