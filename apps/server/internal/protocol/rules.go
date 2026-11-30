@@ -85,6 +85,19 @@ type RulesZoneState struct {
 	Cards     []RulesCardState `json:"cards"`
 }
 
+// RulesExternalPlayable describes a player's continuing permission to use a visible object.
+// ID identifies this stay in its origin zone. ObjectID joins the current prompt's options.
+type RulesExternalPlayable struct {
+	ID               string         `json:"id"`
+	ObjectID         string         `json:"objectId"`
+	Zone             string         `json:"zone"`
+	PermissionSeat   int            `json:"permissionSeat"`
+	Card             RulesCardState `json:"card"`
+	Operations       []string       `json:"operations"`
+	ManaCost         string         `json:"manaCost,omitempty"`
+	PreparedSourceID string         `json:"preparedSourceId,omitempty"`
+}
+
 type RulesCardMove struct {
 	CastID string       `json:"castId,omitempty"`
 	ID     int64        `json:"id"`
@@ -374,4 +387,6 @@ type RulesGameSnapshot struct {
 	GameOver      bool                `json:"gameOver"`
 	WinnerSeat    *int                `json:"winnerSeat,omitempty"`
 	PromptFollows bool                `json:"promptFollows,omitempty"`
+
+	ExternalPlayables []RulesExternalPlayable `json:"externalPlayables,omitempty"`
 }

@@ -31,6 +31,22 @@ type GameView struct {
 	CardMoves        []CardMoveView     `json:"cardMoves,omitempty"`
 	GameOver         bool               `json:"gameOver"`
 	WinnerID         string             `json:"winnerId,omitempty"`
+
+	ExternalPlayables []ExternalPlayableView `json:"externalPlayables,omitempty"`
+}
+
+// ExternalPlayableView references an existing card visible to the addressed player.
+// Only a separate, current native prompt can make an operation executable.
+type ExternalPlayableView struct {
+	ID               string   `json:"id"`
+	ObjectID         string   `json:"objectId"`
+	Zone             string   `json:"zone"`
+	PlayerID         string   `json:"playerId"`
+	Operations       []string `json:"operations"`
+	ManaCost         string   `json:"manaCost,omitempty"`
+	TypeLine         string   `json:"typeLine,omitempty"`
+	Oracle           string   `json:"oracle,omitempty"`
+	PreparedSourceID string   `json:"preparedSourceId,omitempty"`
 }
 
 type ViewerNoticeView struct {

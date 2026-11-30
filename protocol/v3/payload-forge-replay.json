@@ -64,6 +64,15 @@
           }
         },
         {
+          "name": "externalPlayables",
+          "type": "array",
+          "required": false,
+          "items": {
+            "type": "object",
+            "ref": "RulesExternalPlayable"
+          }
+        },
+        {
           "name": "pendingCast",
           "type": "object",
           "required": false,

@@ -1,0 +1,25 @@
+{
+  "type": "rules.snapshot",
+  "seq": 19,
+  "payload": {
+    "roomId": "ABCDEF", "gameId": "ABCDEF-1", "turn": 9, "step": "upkeep", "activeSeat": 1, "prioritySeat": 1,
+    "players": [
+      {"seat": 0, "name": "Alice", "status": "playing", "life": 20, "counters": [], "manaPool": [], "commanders": []},
+      {"seat": 1, "name": "Bob", "status": "playing", "life": 20, "counters": [], "manaPool": [], "commanders": []}
+    ],
+    "zones": [
+      {"zone": "battlefield", "ownerSeat": 0, "count": 1, "cards": [
+        {"id": "card-23", "visible": true, "identity": {"name": "Emeritus of Ideation", "setCode": "SOS", "collectorNumber": ""}, "ownerSeat": 0, "controllerSeat": 0, "counters": []}
+      ]},
+      {"zone": "exile", "ownerSeat": 0, "count": 1, "cards": [
+        {"id": "card-87", "visible": true, "identity": {"name": "Ancestral Recall", "setCode": "", "collectorNumber": "", "token": true}, "ownerSeat": 0, "controllerSeat": 0, "typeLine": "Instant", "oracle": "Target player draws three cards.", "counters": []}
+      ]}
+    ],
+    "externalPlayables": [
+      {"id": "card-87:208", "objectId": "card-87", "zone": "exile", "permissionSeat": 0,
+       "manaCost": "{U}", "preparedSourceId": "card-23", "operations": ["cast"],
+       "card": {"id": "card-87", "visible": true, "identity": {"name": "Ancestral Recall", "setCode": "", "collectorNumber": "", "token": true}, "ownerSeat": 0, "controllerSeat": 0, "typeLine": "Instant", "oracle": "Target player draws three cards.", "counters": []}}
+    ],
+    "stack": [], "gameOver": false
+  }
+}
