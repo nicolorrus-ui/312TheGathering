@@ -273,9 +273,9 @@ function PlayerApp() {
         <section className="login-credits" aria-labelledby="login-credits-title">
           <h3 id="login-credits-title">Credits</h3>
           <dl lang="zh-CN">
-            <dt>ChatGPT</dt><dd>所有代码工作</dd>
-            <dt>NicoLurrus</dt><dd>粘贴复制提示词</dd>
-            <dt>Siannodel</dt><dd>ChatGPT 账号</dd>
+            <dt>ChatGPT</dt><dd>Code</dd>
+            <dt>NicoLurrus</dt><dd>Prompt</dd>
+            <dt>Siannodel</dt><dd>ChatGPT</dd>
           </dl>
         </section>
       </section>
