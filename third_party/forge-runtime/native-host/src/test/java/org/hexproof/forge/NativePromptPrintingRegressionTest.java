@@ -102,20 +102,16 @@ public final class NativePromptPrintingRegressionTest {
                 require(identity.equals((type.equals("reorder") ? expectedOrder : expected).get(id)),
                         "Prompt lost exact printing in " + type + ": " + value);
             }
-            if (index == 0 || index == 2) {
+            if (index == 0 || index == 1) {
                 require(type.equals("chooseCards"), "Missing choose/select callback");
                 return choose(index == 0 ? List.of(second) : List.of(first, second));
             }
-            if (index == 1) {
-                require(type.equals("revealCards"), "Missing reveal callback");
-                return NativeSession.object("type", "revealCardsAcknowledged");
-            }
-            require(index == 3 && type.equals("reorder"), "Missing order callback");
+            require(index == 2 && type.equals("reorder"), "Missing order callback");
             JsonObject response = NativeSession.object("type", "reorderDecision");
             JsonArray ids = new JsonArray(); ids.add("order-1"); ids.add("order-0");
             response.add("orderedIds", ids); return response;
         });
-        require(decisions.get() == 4, "Not all printing callbacks ran");
+        require(decisions.get() == 3, "A standalone printing reveal interrupted selection or ordering");
     }
 
     private static void privacy(NativeSession session, Player owner) throws Exception {
@@ -126,20 +122,30 @@ public final class NativePromptPrintingRegressionTest {
                 && !hidden.getView().canFaceDownBeShownTo(owner.getView()), "Face-down fixture permissions are wrong");
         CardView detached = new CardView(hidden.getId(), null, "Detached choice");
         var gui = ((PlayerControllerHuman) owner.getController()).getGui();
-        drive(session, owner, () -> gui.reveal("Permitted candidates", List.of(own.getView(), hidden.getView(), detached)), input -> {
-            require(input.get("type").getAsString().equals("revealCards"), "Missing privacy reveal callback");
+        AtomicInteger decisions = new AtomicInteger();
+        drive(session, owner, () -> {
+            gui.reveal("Permitted candidates", List.of(own.getView(), hidden.getView(), detached));
+            // Candidate IDs identify physical cards in each chooser. Check the
+            // detached view reusing a real ID in its own subsequent chooser.
+            for (CardView other : List.of(hidden.getView(), detached))
+                require(gui.one("Choose a candidate", List.of(own.getView(), other)) == own.getView(), "Wrong physical candidate");
+        }, input -> {
+            int index = decisions.getAndIncrement();
+            require(input.get("type").getAsString().equals("chooseCards"), "Read-only reveal interrupted the choice");
+            String notices = JsonParser.parseString(session.snapshot(0)).getAsJsonObject().getAsJsonArray("viewerNotices").toString();
+            require(notices.contains("Willbender") && !notices.contains("Den Protector"), "Wrong private faces in reveal notice: " + notices);
             JsonArray cards = input.getAsJsonArray("cards");
             require(cards.get(0).getAsJsonObject().getAsJsonObject("identity").equals(NativeSnapshot.identity(own)),
                     "Permitted owner face-down lookup lost its original printing");
-            require(cards.get(1).getAsJsonObject().getAsJsonObject("identity").equals(NativeSession.object("name", "Face-down card")),
-                    "Opponent face-down identity leaked");
-            require(cards.get(2).getAsJsonObject().getAsJsonObject("identity").equals(NativeSession.object("name", "Detached choice")),
-                    "Detached view borrowed a physical card identity");
+            require(cards.size() == 2 && cards.get(1).getAsJsonObject().getAsJsonObject("identity")
+                    .equals(NativeSession.object("name", index == 0 ? "Face-down card" : "Detached choice")),
+                    "Incorrect identity for hidden/detached view: " + cards);
             require(!input.toString().contains("Den Protector"), "Hidden physical card leaked through candidate lookup");
             for (int viewer : new int[]{-1, 1})
                 require(!session.snapshot(viewer).contains("Willbender"), "Owner-only face-down identity leaked");
-            return NativeSession.object("type", "revealCardsAcknowledged");
+            return choose(List.of(own));
         });
+        require(decisions.get() == 2, "Standalone face-down reveal interrupted the two choices");
     }
 
     private static void appearances(NativeSession session, Player owner) throws Exception {
@@ -157,7 +163,8 @@ public final class NativePromptPrintingRegressionTest {
                 && tokenIdentity.get("cardNumber").getAsString().equals("3") && tokenIdentity.get("isToken").getAsBoolean(), "Token fixture changed");
         List<Card> physical = List.of(transformed, clone, token);
         var gui = ((PlayerControllerHuman) owner.getController()).getGui();
-        drive(session, owner, () -> gui.reveal("Current appearances", physical.stream().map(Card::getView).toList()), input -> {
+        drive(session, owner, () -> gui.one("Choose a current appearance", physical.stream().map(Card::getView).toList()), input -> {
+            require(input.get("type").getAsString().equals("chooseCards"), "Missing appearance choice");
             JsonArray cards = input.getAsJsonArray("cards");
             for (int index = 0; index < physical.size(); index++) {
                 JsonObject identity = cards.get(index).getAsJsonObject().getAsJsonObject("identity");
@@ -165,7 +172,7 @@ public final class NativePromptPrintingRegressionTest {
                 if (index < 2) require(identity.get("setCode").getAsString().isEmpty() && identity.get("cardNumber").getAsString().isEmpty(),
                         "Current face/copy borrowed its original printing");
             }
-            return NativeSession.object("type", "revealCardsAcknowledged");
+            return choose(List.of(transformed));
         });
     }
 

@@ -73,6 +73,10 @@ async function exercise(touch) {
   await answer(dock.getByRole("button", { name: "Cancel" }), { responseId: "$cancel" });
   await prompt("chooseCards", { minCardSelections: 1, maxCardSelections: 1, cards: [candidate(bear)] }, true);
   await answer(table(bear), { cardIds: [bear.id] });
+  await prompt("chooseCards", { revealChoice: true, minCardSelections: 1, maxCardSelections: 1, cards: [candidate(bear)] }, false);
+  await select(panel.getByRole("button", { name: bear.identity.name, exact: true }));
+  await answer(panel.getByRole("button", { name: "Continue", exact: true }), { cardIds: [bear.id] });
+
   await prompt("chooseBoardTargets", { minSelections: 2, maxSelections: 2,
     targets: [target(bear, "target:0"), target(mine, "target:1")] }, true);
   await select(table(mine)); await select(table(bear));

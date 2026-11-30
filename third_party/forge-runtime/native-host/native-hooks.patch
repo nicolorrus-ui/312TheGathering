@@ -768,12 +768,23 @@ index 299e97abed4e3d1eb5f18272f2d34104fea61784..924283ce2c386e7c25fb685e12e6bf16
              action.moveToBottomOfLibrary(c, sa);
          }
 diff --git a/forge-game/src/main/java/forge/game/ability/effects/DigEffect.java b/forge-game/src/main/java/forge/game/ability/effects/DigEffect.java
-index 568128e427f6a3f905e7200ff2911e659abe0b88..0cb7aef711a008533ea5bfb13d472a3bfb1208ce 100644
+index 568128e427f6a3f905e7200ff2911e659abe0b88..7334c44a2b7be42b20bb8ccbf767ddef07e604fe 100644
 --- a/forge-game/src/main/java/forge/game/ability/effects/DigEffect.java
 +++ b/forge-game/src/main/java/forge/game/ability/effects/DigEffect.java
-@@ -203,9 +203,14 @@ public class DigEffect extends SpellAbilityEffect {
+@@ -202,17 +202,36 @@ public class DigEffect extends SpellAbilityEffect {
+                 top.add(all.get(i));
              }
  
++            if (top.isEmpty()) {
++                if (sa.hasParam("Reveal") && "True".equalsIgnoreCase(sa.getParam("Reveal"))) {
++                    for (Player viewer : game.getPlayers()) viewer.getController().showEmptyRevealChoice(sa);
++                } else if (forceReveal) {
++                    Player viewer = sa.hasParam("ForceReveal") ? getDefinedPlayersOrTargeted(sa, "ForceReveal").get(0) : activator;
++                    viewer.getController().showEmptyRevealChoice(sa);
++                } else if (!sa.hasParam("NoLooking")) {
++                    chooser.getController().showEmptyRevealChoice(sa);
++                }
++            }
              if (!top.isEmpty()) {
 +                // Only a disclosed single card explicitly taken from the top identifies its position.
 +                final boolean singleTop = srcZone == ZoneType.Library && !sa.hasParam("FromBottom") && top.size() == 1;
@@ -781,12 +792,15 @@ index 568128e427f6a3f905e7200ff2911e659abe0b88..0cb7aef711a008533ea5bfb13d472a3b
                  DelayedReveal delayedReveal = null;
                  boolean hasRevealed = true;
                  if (sa.hasParam("Reveal") && "True".equalsIgnoreCase(sa.getParam("Reveal"))) {
+-                    game.getAction().reveal(top, p, false);
 +                    publicTop = singleTop;
 +                    if (publicTop) game.fireEvent(new forge.game.GameAction.RevealedLibraryTop(top.getFirst(), null));
-                     game.getAction().reveal(top, p, false);
++                    if (!changeAll && !sa.hasParam("RandomChange") && !sa.hasParam("Choser") && !mayBeSkipped) {
++                        chooser.getController().revealForChoice(sa, () -> game.getAction().reveal(top, p, false));
++                    } else game.getAction().reveal(top, p, false);
                  }
                  else if (sa.hasParam("RevealOptional")) {
-@@ -213,6 +218,8 @@ public class DigEffect extends SpellAbilityEffect {
+                     final Card cardToShow = top.size() == 1 ? top.get(0) : null;
                      hasRevealed = p.getController().confirmAction(sa, null,
                              Localizer.getInstance().getMessage("lblRevealCardToOtherPlayers"), cardToShow, null);
                      if (hasRevealed) {
@@ -795,7 +809,7 @@ index 568128e427f6a3f905e7200ff2911e659abe0b88..0cb7aef711a008533ea5bfb13d472a3b
                          game.getAction().reveal(top, p);
                      }
                  }
-@@ -252,12 +259,19 @@ public class DigEffect extends SpellAbilityEffect {
+@@ -252,12 +271,19 @@ public class DigEffect extends SpellAbilityEffect {
                      delayedReveal = null;
                  }
  
@@ -816,7 +830,7 @@ index 568128e427f6a3f905e7200ff2911e659abe0b88..0cb7aef711a008533ea5bfb13d472a3b
                      delayedReveal = null; // top is already seen by the player, do not reveal twice
                  }
  
-@@ -358,6 +372,11 @@ public class DigEffect extends SpellAbilityEffect {
+@@ -358,6 +384,11 @@ public class DigEffect extends SpellAbilityEffect {
                          int max = anyNumber ? valid.size() : Math.min(valid.size(), destZone1ChangeNum);
                          int min = (anyNumber || optional) ? 0 : max;
                          if (max > 0) { // if max is 0 don't make a choice
@@ -828,7 +842,15 @@ index 568128e427f6a3f905e7200ff2911e659abe0b88..0cb7aef711a008533ea5bfb13d472a3b
                              movedCards.addAll(chooser.getController().chooseEntitiesForEffect(valid, min, max, delayedReveal, sa, prompt, p, null));
                          }
                      }
-@@ -413,6 +432,9 @@ public class DigEffect extends SpellAbilityEffect {
+@@ -366,6 +397,7 @@ public class DigEffect extends SpellAbilityEffect {
+                         game.getAction().reveal(movedCards, chooser, true, Localizer.getInstance().getMessage("lblPlayerPickedCardFrom", chooser.getName()));
+                     }
+                 }
++                chooser.getController().finishRevealForChoice(sa);
+                 if (sa.hasParam("ForgetOtherRemembered")) {
+                     host.clearRemembered();
+                 }
+@@ -413,6 +445,9 @@ public class DigEffect extends SpellAbilityEffect {
                              }
                          }
                          c = game.getAction().moveTo(c.getController().getZone(destZone1), c, sa, moveParams);
@@ -838,7 +860,7 @@ index 568128e427f6a3f905e7200ff2911e659abe0b88..0cb7aef711a008533ea5bfb13d472a3b
                          if (destZone1.equals(ZoneType.Battlefield)) {
                              if (addToCombat(c, sa, "Attacking", "Blocking")) {
                                  combatChanged = true;
-@@ -466,6 +488,10 @@ public class DigEffect extends SpellAbilityEffect {
+@@ -466,6 +501,10 @@ public class DigEffect extends SpellAbilityEffect {
                              AbilityKey.addCardZoneTableParams(moveParams, zoneMovements);
  
                              Card m = game.getAction().moveTo(destZone2, c, libraryPosition2, sa, moveParams);
@@ -849,13 +871,96 @@ index 568128e427f6a3f905e7200ff2911e659abe0b88..0cb7aef711a008533ea5bfb13d472a3b
                              if (remZone2) {
                                  host.addRemembered(m);
                              }
+diff --git a/forge-game/src/main/java/forge/game/ability/effects/DigMultipleEffect.java b/forge-game/src/main/java/forge/game/ability/effects/DigMultipleEffect.java
+index 2f41746a575ca1d3b1ebd70f8765ff8b9f58ac9a..d7d1c9a9868613cdbed478e5062680bfef9de4ea 100644
+--- a/forge-game/src/main/java/forge/game/ability/effects/DigMultipleEffect.java
++++ b/forge-game/src/main/java/forge/game/ability/effects/DigMultipleEffect.java
+@@ -54,17 +54,20 @@ public class DigMultipleEffect extends SpellAbilityEffect {
+             }
+ 
+             if (top.isEmpty()) {
++                if (sa.hasParam("Reveal")) {
++                    for (Player viewer : game.getPlayers()) viewer.getController().showEmptyRevealChoice(sa);
++                } else {
++                    chooser.getController().showEmptyRevealChoice(sa);
++                }
+                 continue;
+             }
+ 
+             rest.addAll(top);
+ 
+-            if (sa.hasParam("Reveal")) {
+-                game.getAction().reveal(top, chooser, false);
+-            } else {
+-                // reveal cards first
+-                game.getAction().revealTo(top, chooser);
+-            }
++            chooser.getController().revealForChoice(sa, () -> {
++                if (sa.hasParam("Reveal")) game.getAction().reveal(top, chooser, false);
++                else game.getAction().revealTo(top, chooser);
++            });
+ 
+             Map<String, CardCollection> validMap = Maps.newHashMap();
+ 
+@@ -76,6 +79,7 @@ public class DigMultipleEffect extends SpellAbilityEffect {
+             }
+ 
+             if (validMap.isEmpty()) {
++                chooser.getController().finishRevealForChoice(sa);
+                 chooser.getController().notifyOfValue(sa, null, Localizer.getInstance().getMessage("lblNoValidCards"));
+             } else {
+                 CardCollection chosen;
+diff --git a/forge-game/src/main/java/forge/game/ability/effects/DigUntilEffect.java b/forge-game/src/main/java/forge/game/ability/effects/DigUntilEffect.java
+index 408ad6781f8917a60595526464b14f5ca18127fa..99e12fdcc7f09d5f20e537085218285da38b1213 100644
+--- a/forge-game/src/main/java/forge/game/ability/effects/DigUntilEffect.java
++++ b/forge-game/src/main/java/forge/game/ability/effects/DigUntilEffect.java
+@@ -199,8 +199,10 @@ public class DigUntilEffect extends SpellAbilityEffect {
+                 }
+             }
+ 
+-            if (revealed.size() > 0) {
++            if (!revealed.isEmpty()) {
+                 game.getAction().reveal(revealed, p, false);
++            } else {
++                for (Player viewer : game.getPlayers()) viewer.getController().showEmptyRevealChoice(sa);
+             }
+ 
+             if (foundDest != null) {
 diff --git a/forge-game/src/main/java/forge/game/ability/effects/DiscardEffect.java b/forge-game/src/main/java/forge/game/ability/effects/DiscardEffect.java
-index 9f186a91d2c72ee04da0fe99e3cd668528d2e803..4c71e4cdf412b7a958995dc6f9aea4885336b9e6 100644
+index 9f186a91d2c72ee04da0fe99e3cd668528d2e803..163ade2b86be5dc752fa17f65bed08236b673667 100644
 --- a/forge-game/src/main/java/forge/game/ability/effects/DiscardEffect.java
 +++ b/forge-game/src/main/java/forge/game/ability/effects/DiscardEffect.java
-@@ -240,25 +240,30 @@ public class DiscardEffect extends SpellAbilityEffect {
-                     chooser = targets.get(0);
+@@ -223,8 +223,20 @@ public class DiscardEffect extends SpellAbilityEffect {
+                 toBeDiscarded = CardLists.getValidCards(dPHand, valid, source.getController(), source, sa);
+                 toBeDiscarded = GameActionUtil.orderCardsByTheirOwners(game, toBeDiscarded, ZoneType.Graveyard, sa);
+             } else if (mode.endsWith("YouChoose") || mode.endsWith("TgtChoose")) {
++                Player chooser = p;
++                if (mode.endsWith("YouChoose")) {
++                    chooser = sa.getActivatingPlayer();
++                } else if (mode.equals("RevealTgtChoose")) {
++                    chooser = targets.get(0);
++                }
+                 CardCollectionView dPHand = p.getCardsIn(ZoneType.Hand);
+                 if (dPHand.isEmpty()) {
++                    if (mode.startsWith("Reveal")) {
++                        for (Player viewer : game.getPlayers())
++                            if (viewer != p || viewer == chooser) viewer.getController().showEmptyRevealChoice(sa);
++                    } else if (mode.startsWith("Look")) {
++                        chooser.getController().showEmptyRevealChoice(sa);
++                    }
+                     continue;
                  }
+ 
+@@ -233,32 +245,31 @@ public class DiscardEffect extends SpellAbilityEffect {
+                     dPHand = p.getController().chooseCardsToRevealFromHand(amount, amount, dPHand);
+                 }
+ 
+-                Player chooser = p;
+-                if (mode.endsWith("YouChoose")) {
+-                    chooser = sa.getActivatingPlayer();
+-                } else if (mode.equals("RevealTgtChoose")) {
+-                    chooser = targets.get(0);
+-                }
  
 +                final boolean canDiscard = p.canDiscardBy(sa, true);
                  final String valid = sa.getParamOrDefault("DiscardValid", "Card");
@@ -950,19 +1055,23 @@ index 36f9fd1e99a4440e7abfd9dc351d28a8b394b723..1aa4f75055eee6a841ac62470236238c
                      baseMana = MagicColor.toShortString(player.getController().chooseColor(Localizer.getInstance().getMessage("lblSelectManaProduce"), sa, ColorSet.fromNames(colors)));
                  }
 diff --git a/forge-game/src/main/java/forge/game/ability/effects/PeekAndRevealEffect.java b/forge-game/src/main/java/forge/game/ability/effects/PeekAndRevealEffect.java
-index 99ecf84182277f1d85d821ac67185135e6d2347d..68fda62a4dcaabc0b96cd3094154cbdc994490cb 100644
+index 99ecf84182277f1d85d821ac67185135e6d2347d..7b2d3675c4ad685080bc6d1edbcc2351b5cbd0ff 100644
 --- a/forge-game/src/main/java/forge/game/ability/effects/PeekAndRevealEffect.java
 +++ b/forge-game/src/main/java/forge/game/ability/effects/PeekAndRevealEffect.java
-@@ -76,6 +76,8 @@ public class PeekAndRevealEffect extends SpellAbilityEffect {
+@@ -75,7 +75,12 @@ public class PeekAndRevealEffect extends SpellAbilityEffect {
+ 
              CardCollectionView revealableCards = CardLists.getValidCards(peekCards, revealValid, peekingPlayer, source, sa);
              boolean doReveal = !sa.hasParam("NoReveal") && !revealableCards.isEmpty();
++            if (noPeek && peekCards.isEmpty() && !sa.hasParam("NoReveal")) {
++                for (Player viewer : zoneToPeek.getGame().getPlayers()) viewer.getController().showEmptyRevealChoice(sa);
++            }
              if (!noPeek) {
 +                if (srcZone == ZoneType.Library && peekCards.size() == 1)
 +                    peekingPlayer.getGame().fireEvent(new forge.game.GameAction.RevealedLibraryTop(peekCards.getFirst(), peekingPlayer));
                  peekingPlayer.getController().reveal(peekCards, srcZone, zoneToPeek,
                          source.getTranslatedName() + " - " +
                                  Localizer.getInstance().getMessage("lblLookingCardFrom"));
-@@ -88,6 +90,8 @@ public class PeekAndRevealEffect extends SpellAbilityEffect {
+@@ -88,6 +93,8 @@ public class PeekAndRevealEffect extends SpellAbilityEffect {
              }
  
              if (doReveal) {
@@ -971,8 +1080,32 @@ index 99ecf84182277f1d85d821ac67185135e6d2347d..68fda62a4dcaabc0b96cd3094154cbdc
                  peekingPlayer.getGame().getAction().reveal(revealableCards, srcZone, zoneToPeek, !noPeek,
                          source.getTranslatedName() + " - " +
                                  Localizer.getInstance().getMessage("lblRevealingCardFrom"));
+diff --git a/forge-game/src/main/java/forge/game/ability/effects/RevealEffect.java b/forge-game/src/main/java/forge/game/ability/effects/RevealEffect.java
+index 79a21ba1985b0a1c1bab1e1c3a8c0302cbf1e30c..3dc44f7621e44d72bae1e9159053bf81863b2fd1 100644
+--- a/forge-game/src/main/java/forge/game/ability/effects/RevealEffect.java
++++ b/forge-game/src/main/java/forge/game/ability/effects/RevealEffect.java
+@@ -33,6 +33,7 @@ public class RevealEffect extends SpellAbilityEffect {
+             }
+             final CardCollectionView cardsInHand = p.getCardsIn(ZoneType.Hand);
+             if (cardsInHand.isEmpty()) {
++                p.getController().showEmptyRevealChoice(sa);
+                 continue;
+             }
+             final CardCollection revealed = new CardCollection();
+@@ -59,8 +60,10 @@ public class RevealEffect extends SpellAbilityEffect {
+                     valid = CardLists.getValidCards(valid, sa.getParam("RevealValid"), p, host, sa);
+                 }
+ 
+-                if (valid.isEmpty())
++                if (valid.isEmpty()) {
++                    p.getController().showEmptyRevealChoice(sa);
+                     continue;
++                }
+ 
+                 if (cnt > valid.size())
+                     cnt = valid.size();
 diff --git a/forge-game/src/main/java/forge/game/ability/effects/RevealHandEffect.java b/forge-game/src/main/java/forge/game/ability/effects/RevealHandEffect.java
-index c83fc00bc6bf4228f612660d21ce04588b1211dd..e673d26c3e13c8fdb339d3fbfdfb0d11bdc0d0da 100644
+index c83fc00bc6bf4228f612660d21ce04588b1211dd..0bae52ce2daa68e3f1165472ef2833ba7c001c6e 100644
 --- a/forge-game/src/main/java/forge/game/ability/effects/RevealHandEffect.java
 +++ b/forge-game/src/main/java/forge/game/ability/effects/RevealHandEffect.java
 @@ -48,10 +48,26 @@ public class RevealHandEffect extends SpellAbilityEffect {
@@ -986,7 +1119,7 @@ index c83fc00bc6bf4228f612660d21ce04588b1211dd..e673d26c3e13c8fdb339d3fbfdfb0d11
 +                if (sa.hasParam("Look")) {
 +                    sa.getActivatingPlayer().getController().reveal(shown, ZoneType.Hand, p);
 +                } else {
-+                    host.getGame().getAction().reveal(shown, p);
++                    host.getGame().getAction().reveal(shown, ZoneType.Hand, p, true, null);
 +                }
 +            };
 +            SpellAbility choice = sa.getSubAbility();
@@ -1646,10 +1779,10 @@ index 0df61b0532611075db1ccaf2031418449fa9dfc8..7f4e2a62edcb678d238d36756e8a1a75
          landsPlayedThisTurn = 0;
          playedLandsThisTurn.clear();
 diff --git a/forge-game/src/main/java/forge/game/player/PlayerController.java b/forge-game/src/main/java/forge/game/player/PlayerController.java
-index c43a5c6877b5e2e5b8d4a786cdd00020c5623bc7..7b076dd5af5695b112577b7197906f2589dbc3d5 100644
+index c43a5c6877b5e2e5b8d4a786cdd00020c5623bc7..ab6bdc157aa42cf39d04b8c76fd2fc1da2d42d98 100644
 --- a/forge-game/src/main/java/forge/game/player/PlayerController.java
 +++ b/forge-game/src/main/java/forge/game/player/PlayerController.java
-@@ -50,6 +50,72 @@ import java.util.stream.Collectors;
+@@ -50,6 +50,75 @@ import java.util.stream.Collectors;
   */
  public abstract class PlayerController {
  
@@ -1659,6 +1792,9 @@ index c43a5c6877b5e2e5b8d4a786cdd00020c5623bc7..7b076dd5af5695b112577b7197906f25
 +    }
 +
 +    public void finishRevealForChoice(SpellAbility choice) {}
++
++    /** A native inspector can acknowledge an empty disclosed pool at the same decision boundary. */
++    public void showEmptyRevealChoice(SpellAbility source) {}
 +
 +    public void revealChoiceResult(SpellAbility choice, Runnable disclose) {
 +        disclose.run();
@@ -1722,7 +1858,7 @@ index c43a5c6877b5e2e5b8d4a786cdd00020c5623bc7..7b076dd5af5695b112577b7197906f25
      public enum BinaryChoiceType {
          HeadsOrTails, // coin
          TapOrUntap,
-@@ -307,6 +373,10 @@ public abstract class PlayerController {
+@@ -307,6 +376,10 @@ public abstract class PlayerController {
      public abstract Object vote(SpellAbility sa, String prompt, List<Object> options, ListMultimap<Object, Player> votes, Player forPlayer, boolean optional);
  
      public abstract boolean mulliganKeepHand(Player player, int cardsToReturn);
@@ -1733,7 +1869,7 @@ index c43a5c6877b5e2e5b8d4a786cdd00020c5623bc7..7b076dd5af5695b112577b7197906f25
      public abstract CardCollectionView tuckCardsViaMulligan(CardCollectionView hand, int cardsToReturn);
  
      public abstract List<SpellAbility> chooseSpellAbilityToPlay();
-@@ -334,6 +404,12 @@ public abstract class PlayerController {
+@@ -334,6 +407,12 @@ public abstract class PlayerController {
  
      public abstract byte chooseColor(String message, SpellAbility sa, ColorSet colors);
      public abstract byte chooseColorAllowColorless(String message, Card c, ColorSet colors);

@@ -83,7 +83,6 @@ public final class NativeHandKnowledgeRegressionTest {
                 .map(name -> card(session.game, owner, name, ZoneType.Library)).toList();
         owner.getZone(ZoneType.Library).setCards(library);
 
-        AtomicInteger reveals = new AtomicInteger();
         drive(session, viewer, () -> {
             checkpoint(session, viewer);
             for (int seat : List.of(-1, 0, 2)) expectHand(session, seat, 3);
@@ -92,6 +91,10 @@ public final class NativeHandKnowledgeRegressionTest {
             resolve(probe, viewer, owner);
             checkpoint(session, viewer);
             expectHand(session, 0, 3, first, second, island);
+            require(notices(session, 0).contains("Island") && notices(session, 0).contains("Forest"),
+                    "The private look was lost without its popup");
+            for (int viewerSeat : List.of(-1, 1, 2))
+                require(!notices(session, viewerSeat).contains("Island"), "A private hand look reached the wrong log");
             expectHand(session, -1, 3);
             expectHand(session, 2, 3);
 
@@ -145,15 +148,9 @@ public final class NativeHandKnowledgeRegressionTest {
         }, input -> {
             String type = input.get("type").getAsString();
             if (type.equals("checkpoint")) return new JsonObject();
-            if (type.equals("revealCards")) {
-                String receiver = reveals.getAndIncrement() < 2 ? "player-0" : "player-2";
-                require(JsonParser.parseString(session.prompt(0)).getAsJsonObject().get("decidingPlayerId").getAsString().equals(receiver),
-                        "Private hand look was routed to a different player");
-                return NativeSession.object("type", "revealCardsAcknowledged");
-            }
+            require(type.equals("chooseCards") || type.equals("reorder"), "A standalone hand look paused play: " + input);
             return putBack(input, library.get(1), library.get(2));
         });
-        require(reveals.get() == 3, "Missing a native private hand look");
     }
 
     private static void brainsurge(NativeSession session, Player viewer, Player owner) throws Exception {
@@ -279,6 +276,9 @@ public final class NativeHandKnowledgeRegressionTest {
             for (int seat : all) expectZone(session, seat, "library", land ? 2 : 1);
             AbilityUtils.resolve(dig);
             checkpoint(session, attacker);
+            for (int seat : List.of(0, 1, 2))
+                require(notices(session, seat).contains(top.getName()), "A player missed the nonblocking Guide reveal");
+            require(!notices(session, -1).contains(top.getName()), "Player notices were copied into the spectator log");
             if (land) {
                 for (int seat : all) {
                     expectHand(session, seat, 1, top);
@@ -316,12 +316,8 @@ public final class NativeHandKnowledgeRegressionTest {
                 for (int seat : all) expectZone(session, seat, "library", 2, top);
             }
         }, input -> {
-            if (input.get("type").getAsString().equals("revealCards")) {
-                // The Guide explicitly reveals the top card to everyone,
-                // including while the first acknowledgment is pending.
-                for (int seat : all) expectZone(session, seat, "library", land ? 2 : 1, top);
-            }
-            return acknowledge(input);
+            require(input.get("type").getAsString().equals("checkpoint"), "Goblin Guide paused for confirmation: " + input);
+            return new JsonObject();
         });
     }
 
@@ -387,6 +383,11 @@ public final class NativeHandKnowledgeRegressionTest {
                 expectZone(session, seat, "library", 1);
             }
         }, NativeHandKnowledgeRegressionTest::acknowledge);
+    }
+
+    private static String notices(NativeSession session, int viewer) {
+        JsonArray messages = JsonParser.parseString(session.snapshot(viewer)).getAsJsonObject().getAsJsonArray("viewerNotices");
+        return messages == null ? "" : messages.toString();
     }
 
     private static JsonObject acknowledge(JsonObject input) {

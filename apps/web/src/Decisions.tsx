@@ -142,6 +142,9 @@ export function Decision({ prompt, targetIds, toggleTarget, submit, disabled }: 
       case "mulliganPutBack":
       case "revealCards": {
         const reveal = prompt.kind === "revealCards";
+        if (reveal && prompt.cards.length === 0 && !prompt.detail) {
+          return [<p>No cards to show.</p>, false, {}] as const;
+        }
         const selectable = (card: PromptCard) => !reveal && !card.readOnly &&
           (cards.includes(card.id) || cards.length < prompt.maxCardSelections);
         const matching = prompt.cards.filter((card) => card.name.toLowerCase().includes(filter.toLowerCase()));
@@ -252,8 +255,9 @@ export function Decision({ prompt, targetIds, toggleTarget, submit, disabled }: 
   const submitKinds = ["chooseBoardTargets", "chooseCards", "mulliganPutBack", "chooseBoolean", "chooseColor", "chooseFromSelection",
     "chooseNumber", "chooseCardName", "reorder", "chooseDamageAssignmentOrder", "scry",
     "chooseBlockers", "chooseCombatDamageAssignment"];
+  const confirmLabel = prompt.revealChoice ? "Continue" : prompt.replacementOrder ? "OK" : "Confirm";
   const confirmButton = prompt.supported && submitKinds.includes(prompt.kind) &&
-    <button className="primary" type="button" aria-keyshortcuts="Space" disabled={disabled || !enabled} onClick={() => confirm(response)}>{prompt.replacementOrder ? "OK" : "Confirm"}</button>;
+    <button className="primary" type="button" aria-keyshortcuts="Space" disabled={disabled || !enabled} onClick={() => confirm(response)}>{confirmLabel}</button>;
   return <DecisionPanel title={prompt.title || "Forge decision"} hideTitle={Boolean(namesDisplayedCard(prompt, prompt.title))}
     compactActions={prompt.kind === "chooseBoardTargets" && confirmButton ? <footer>{confirmButton}</footer> : undefined}>
     <fieldset disabled={disabled}>

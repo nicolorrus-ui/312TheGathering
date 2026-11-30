@@ -137,7 +137,7 @@ final class NativeGuiGame implements InvocationHandler {
                 DelayedReveal delayed = (DelayedReveal) a[2];
                 if (delayed != null) {
                     List<CardView> shown = choices.stream().allMatch(CardView.class::isInstance)
-                            ? NativeLibrarySearch.visibleChoices(delayed, choices) : delayedReveal(delayed);
+                            ? NativeLibrarySearch.visibleChoices(delayed, choices) : delayed.getCards();
                     List<?> chosen = choose((String) a[0], (Boolean) a[3] ? 0 : 1, 1, choices, null, shown);
                     yield chosen.isEmpty() ? null : chosen.get(0);
                 }
@@ -148,7 +148,7 @@ final class NativeGuiGame implements InvocationHandler {
                 DelayedReveal delayed = (DelayedReveal) a[4];
                 boolean cardChoice = choices.stream().allMatch(CardView.class::isInstance);
                 List<CardView> shown = delayed == null ? List.of() : cardChoice
-                        ? NativeLibrarySearch.visibleChoices(delayed, choices) : delayedReveal(delayed);
+                        ? NativeLibrarySearch.visibleChoices(delayed, choices) : delayed.getCards();
                 int min = (Integer) a[2], max = (Integer) a[3];
                 // The physical cards enter together. Their resulting triggers
                 // and replacement effects remain separate native decisions.
@@ -157,7 +157,7 @@ final class NativeGuiGame implements InvocationHandler {
                 yield NativeOrdering.order(session, owner(), (String) a[0], choices.size() - max,
                         choices.size() - min, choices, null, shown, !simultaneousEntry).ordered();
             }
-            case "reveal" -> { reveal((String) a[0], (List<?>) a[1]); yield null; }
+            case "reveal" -> { reveal((String) a[0], (List<?>) a[1], requiresRevealConfirmation()); yield null; }
             case "message" -> { session.notice(owner(), (String) a[0]); yield null; }
             case "order" -> NativeOrdering.order(session, owner(), (String) a[0], (Integer) a[2], (Integer) a[3], (List<?>) a[4], (List<?>) a[5]);
             case "insertInList" -> NativeOrdering.insertInList(session, owner(), (String) a[0], a[1], (List<?>) a[2]);
@@ -817,18 +817,19 @@ final class NativeGuiGame implements InvocationHandler {
             });
         }
         List<?> selected = choose(title, optional ? 0 : 1, 1, choices, display);
-        return selected.isEmpty() ? null : selected.get(0);
+        return selected.isEmpty() ? null : NativePeekChoices.chosenPile(session.context.resolvingEffect(), choices, selected.get(0));
     }
     private List<?> choose(String title, int min, int max, List<?> choices, Object display) {
         return choose(title, min, max, choices, display, List.of());
     }
     @SuppressWarnings("unchecked")
     private List<?> choose(String title, int min, int max, List<?> choices, Object display, List<CardView> revealed) {
-        if (min == -1 && max == -1) { reveal(title, choices); return List.of(); }
+        if (min == -1 && max == -1) { reveal(title, choices, requiresRevealConfirmation()); return List.of(); }
         if (choices.size() > 512 || min < 0 || max < min) throw new UnsupportedOperationException("Choice list needs a dedicated bounded protocol");
         int upper = Math.min(max, choices.size());
         if (!choices.isEmpty() && choices.stream().allMatch(c -> c instanceof CardView) && display == null) {
             JsonObject in = callbackInput("chooseCards", title); JsonArray cards = new JsonArray();
+            if (!revealed.isEmpty() || session.context.selectingFromDisclosure()) in.addProperty("revealChoice", true);
             Map<String, Object> allowed = new LinkedHashMap<>();
             NativePromptCard presentation = new NativePromptCard(session, owner());
             for (Object choice : choices) {
@@ -836,6 +837,7 @@ final class NativeGuiGame implements InvocationHandler {
                 cards.add(presentation.describe(card)); allowed.put("card-" + card.getId(), choice);
             }
             in.add("cards", presentation.withRevealed(cards, revealed)); in.addProperty("min", min); in.addProperty("max", upper);
+            session.context.peekChoices.merge(session.context.resolvingEffect(), owner(), in);
             return session.ask(owner(), in, raw -> {
                 requireType(raw, "chooseCardsDecision");
                 JsonArray selected = raw.getAsJsonArray("chosenCardIds");
@@ -854,16 +856,19 @@ final class NativeGuiGame implements InvocationHandler {
         if (searchKind != null) in.addProperty("searchKind", searchKind);
         JsonArray options = new JsonArray();
         NativePromptCard presentation = new NativePromptCard(session, owner());
-        if ("name".equals(searchKind)) {
+        List<CardView> shown = "name".equals(searchKind) ? ((NativeDecisionController) human).namedFromHand() : revealed;
+        if (!shown.isEmpty()) {
+            in.addProperty("revealChoice", true);
             JsonArray seen = new JsonArray();
-            for (CardView known : ((NativeDecisionController) human).namedFromHand()) seen.add(presentation.describe(known));
-            if (!seen.isEmpty()) in.getAsJsonObject("presentation").add("shownCards", seen);
+            for (CardView known : shown) seen.add(presentation.describe(known));
+            in.getAsJsonObject("presentation").add("shownCards", seen);
         }
         for (Object choice : choices) {
             String label = display == null ? label(choice) : ((FSerializableFunction<Object, String>) display).apply(choice);
             options.add(presentation.scalarOption(choice, label, display != null, false, revealed));
         }
         in.add("options", options); in.addProperty("minTotal", min); in.addProperty("maxTotal", upper);
+        session.context.peekChoices.merge(session.context.resolvingEffect(), owner(), in);
         return session.ask(owner(), in, raw -> {
             requireType(raw, "selectionDecision");
             JsonArray selected = raw.getAsJsonArray("chosenIndices");
@@ -911,15 +916,37 @@ final class NativeGuiGame implements InvocationHandler {
         if (choice instanceof SpellAbilityView sa) return sa.getDescription();
         return Objects.toString(choice, "");
     }
-    private void reveal(String title, List<?> cards) {
+    private boolean requiresRevealConfirmation() {
+        return session.context.revealsForChoice()
+                || human instanceof NativeDecisionController controller && controller.revealingForChoice();
+    }
+    private void reveal(String title, List<?> cards, boolean selection) {
         if (cards.stream().allMatch(c -> c instanceof CardView)) {
+            if (!selection) {
+                NativePromptCard allowed = new NativePromptCard(session, owner());
+                String heading = title == null || title.isBlank() ? "Cards shown" : title;
+                StringBuilder names = new StringBuilder();
+                for (Object value : cards) {
+                    String name = allowed.describe((CardView) value).getAsJsonObject("identity").get("name").getAsString();
+                    // The per-seat log bounds each entry to 4096 characters.
+                    if (!names.isEmpty() && heading.length() + names.length() + name.length() + 3 > 4096) {
+                        session.notice(owner(), heading + "\n" + names);
+                        names.setLength(0);
+                    }
+                    if (!names.isEmpty()) names.append(", ");
+                    names.append(name);
+                }
+                session.notice(owner(), heading + "\n" + (names.isEmpty() ? "No cards." : names));
+                return;
+            }
             JsonObject in = callbackInput("revealCards", title); JsonArray options = new JsonArray();
             NativePromptCard presentation = new NativePromptCard(session, owner());
             for (Object value : cards) options.add(presentation.describe((CardView) value));
             in.add("cards", options);
-            session.ask(owner(), in, raw -> { requireType(raw, "revealCardsAcknowledged"); return true; });
+            Runnable show = () -> session.ask(owner(), in, raw -> { requireType(raw, "revealCardsAcknowledged"); return true; });
+            if (!session.context.peekChoices.defer(session.context.resolvingEffect(), owner(), options, show)) show.run();
         } else {
-            boolean aiAdvisory = title.startsWith(Localizer.getInstance().getMessage("lblAICantPlayCards"));
+            boolean aiAdvisory = title != null && title.startsWith(Localizer.getInstance().getMessage("lblAICantPlayCards"));
             String detail = title + "\n" + String.join("\n", cards.stream().map(Object::toString).toList());
             if (aiAdvisory) {
                 acknowledge("AI deck advisory", detail + "\nYou can continue this game. These cards will remain in the deck.");
@@ -927,11 +954,6 @@ final class NativeGuiGame implements InvocationHandler {
                 session.notice(owner(), detail);
             }
         }
-    }
-    private List<CardView> delayedReveal(DelayedReveal delayed) {
-        List<CardView> shown = List.copyOf(delayed.getCards());
-        reveal(delayed.getMessagePrefix(), shown);
-        return shown;
     }
     private void acknowledge(String title, String message) {
         JsonObject in = callbackInput("acknowledge", title);

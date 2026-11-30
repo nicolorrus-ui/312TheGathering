@@ -162,6 +162,7 @@ type PromptView struct {
 	ScryDestinations     []string
 	IncludesOtherZones   bool
 	ReplacementOrder     bool
+	RevealChoice         bool
 	OrderItems           []PromptOrderItem
 	ContextCards         []PromptCard
 	ContextTargets       []PromptTarget
@@ -229,6 +230,7 @@ type promptInput struct {
 	Zones                   []string                       `json:"zones"`
 	IncludesOtherZones      bool                           `json:"includesOtherZones"`
 	ReplacementOrder        bool                           `json:"replacementOrder"`
+	RevealChoice            bool                           `json:"revealChoice"`
 	Items                   []promptOrderItem              `json:"items"`
 	Count                   int                            `json:"count"`
 	Candidates              []promptTargetRef              `json:"candidates"`
@@ -424,6 +426,7 @@ func NormalizePrompt(raw json.RawMessage) (PromptView, error) {
 			input.Count)
 		view.Cards, err = normalizePromptCards(input.HandCardIDs, input.Cards, input.Count)
 	case "chooseCards":
+		view.RevealChoice = input.RevealChoice
 		view.IncludesOtherZones = input.IncludesOtherZones
 		view.Supported = true
 		view.Cancellable = input.Cancellable
@@ -518,6 +521,7 @@ func NormalizePrompt(raw json.RawMessage) (PromptView, error) {
 		view.Title = firstPromptText(view.Title, "Choose colors")
 		view.Choices, view.ChoiceMinimum, view.ChoiceMaximum, err = normalizeColors(input)
 	case "chooseFromSelection":
+		view.RevealChoice = input.RevealChoice
 		view.Supported = true
 		view.Title = firstPromptText(view.Title, "Choose options")
 		if input.SearchKind == "type" || input.SearchKind == "name" {

@@ -1645,9 +1645,13 @@ ineligible cards **Not selectable**, and offers **Selectable only** alongside th
 existing selected-only view. Filtering does not change selected identities,
 native cardinality or cancellation permissions. Prompt replacement and loss of
 the deciding seat clear its transient state, including both filter switches.
-Standalone reveals, notifications and looks with no ensuing choice retain their
-explicit acknowledgement. Other recipients of a public reveal still receive
-their own disclosure; combining the chooser's view does not broaden visibility.
+An effect that only reveals cards delivers the information to each authorized
+recipient and resolves without an acknowledgement. For a reveal with a card
+choice, the chooser receives one window and presses **Continue**, including
+when the revealed zone is empty or contains no eligible cards. A selectable
+prompt marked `revealChoice` still enforces its native selection bounds.
+If the effect also reveals cards to another player, that player receives only
+the cards Forge disclosed to them.
 A companion prompt may be confirmed with no card. That declines the companion
 and continues into the opening hand; it does not move a missing card into the
 command zone.
@@ -1670,7 +1674,7 @@ The fourth R3 slice supports Forge `revealCards` prompts. Only the authenticated
 deciding player receives the bounded printable identities supplied by the
 current disclosure; the prompt deliberately omits its upstream zone and owner
 references. A dedicated read-only card view accepts only `$ack`, including
-Forge notification-only disclosures with no cards. The server refetches the
+when a reveal-and-choose effect presents an empty set. The server refetches the
 current prompt and reconstructs exactly `revealCardsAcknowledged`; selections,
 foreign owners, stale prompt ids, and any other response are rejected.
 

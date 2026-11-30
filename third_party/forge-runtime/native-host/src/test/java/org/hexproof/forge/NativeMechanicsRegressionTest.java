@@ -620,6 +620,7 @@ public final class NativeMechanicsRegressionTest {
         SpellAbility reveal = AbilityFactory.getAbility(atraxa.getSVar("TrigReveal"), atraxa);
         reveal.setActivatingPlayer(owner);
         List<String> takenShown = new ArrayList<>();
+        AtomicInteger typeChoices = new AtomicInteger();
         drive(session, owner, () -> {
             AbilityUtils.resolve(reveal);
             require(bear.isInZone(ZoneType.Hand) && bolt.isInZone(ZoneType.Hand),
@@ -631,6 +632,7 @@ public final class NativeMechanicsRegressionTest {
             JsonObject envelope = JsonParser.parseString(session.prompt(0)).getAsJsonObject();
             String seat = envelope.get("decidingPlayerId").getAsString();
             if (type.equals("revealCards")) {
+                require(seat.equals(session.playerId(opponent)), "Atraxa asked its controller to confirm a separate reveal");
                 JsonArray cards = input.getAsJsonArray("cards");
                 if (seat.equals(session.playerId(opponent)) && cards.size() == 1) {
                     takenShown.add(cards.get(0).getAsJsonObject().getAsJsonObject("identity").get("name").getAsString());
@@ -638,6 +640,15 @@ public final class NativeMechanicsRegressionTest {
                 return NativeSession.object("type", "revealCardsAcknowledged");
             }
             if (type.equals("chooseFromSelection")) {
+                require(seat.equals(session.playerId(owner)) && input.get("revealChoice").getAsBoolean(),
+                        "Atraxa type prompt lost its controller or Continue action");
+                if (typeChoices.getAndIncrement() == 0) {
+                    JsonArray shown = input.getAsJsonObject("presentation").getAsJsonArray("shownCards");
+                    require(shown != null && shown.size() == library.size()
+                            && shown.asList().stream().map(e -> e.getAsJsonObject().get("id").getAsString()).toList()
+                            .equals(library.stream().map(NativeSession::cardId).toList()),
+                            "Atraxa did not include the full original peek in its first choice");
+                }
                 JsonObject result = NativeSession.object("type", "selectionDecision");
                 JsonArray indices = new JsonArray();
                 indices.add(0);

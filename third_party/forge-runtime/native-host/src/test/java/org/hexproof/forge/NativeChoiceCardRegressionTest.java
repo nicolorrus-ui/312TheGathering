@@ -139,20 +139,18 @@ public final class NativeChoiceCardRegressionTest {
                         .getAsString().equals(mad.getName()), "Dungeon has no catalog image");
                 return indices(1);
             }
-            if (step == 1 || step == 3) {
-                require(input.get("type").getAsString().equals("revealCards") && input.getAsJsonArray("cards").size() == 1,
-                        "Private reveal confirmation changed");
-                return NativeSession.object("type", "revealCardsAcknowledged");
-            }
+            require(input.get("type").getAsString().equals("chooseFromSelection"), "Mixed choice required a second prompt");
+            require((input.has("revealChoice") && input.get("revealChoice").getAsBoolean()) == (step < 3),
+                    "Mixed choice lost or retained its reveal context");
             var options = input.getAsJsonArray("options");
             var formerlyShown = options.get(0).getAsJsonObject();
-            if (step == 5) checkBack(formerlyShown);
+            if (step == 3) checkBack(formerlyShown);
             else require(formerlyShown.getAsJsonObject("card").get("name").getAsString().equals("Brainstorm"),
                     "This prompt lost its explicitly revealed image");
             checkBack(options.get(2).getAsJsonObject());
-            return indices(step == 2 ? 0 : 1);
+            return indices(step == 1 ? 0 : 1);
         });
-        require(steps.get() == 6, "Missing catalog or delayed reveal callback");
+        require(steps.get() == 4, "Missing or redundant delayed reveal choice");
     }
 
     private static void checkBack(JsonObject option) {

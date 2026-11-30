@@ -293,6 +293,7 @@ type RulesPrompt struct {
 	ScryDestinations     []string                  `json:"scryDestinations"`
 	IncludesOtherZones   bool                      `json:"includesOtherZones,omitempty"`
 	ReplacementOrder     bool                      `json:"replacementOrder,omitempty"`
+	RevealChoice         bool                      `json:"revealChoice,omitempty"`
 	OrderItems           []RulesPromptOrderItem    `json:"orderItems"`
 	ContextCards         []RulesPromptCard         `json:"contextCards"`
 	ContextTargets       []RulesPromptTarget       `json:"contextTargets"`

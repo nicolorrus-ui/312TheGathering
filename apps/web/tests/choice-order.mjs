@@ -120,17 +120,17 @@ async function checkChoices(viewport, touch) {
   // A required singleton among revealed lands must still have a real, explicit
   // selection. A private optional hand picker can instead confirm zero.
   const revealedHand = [{ ...cards[0], name: "Mountain" }, { ...cards[1], name: "Lightning Bolt" }];
-  await show("chooseCards", { cards: revealedHand, minCardSelections: 1, maxCardSelections: 1 });
+  await show("chooseCards", { revealChoice: true, cards: revealedHand, minCardSelections: 1, maxCardSelections: 1 });
   assert.deepEqual(await names(), ["Lightning Bolt", "Mountain"]);
   assert.ok(await button("Mountain").isDisabled());
-  assert.ok(await button("Confirm").isDisabled());
+  assert.ok(await button("Continue").isDisabled());
   await button("Lightning Bolt").press("Space");
-  await confirm({ cardIds: [revealedHand[1].id] });
-  await show("chooseCards", { cards: revealedHand, minCardSelections: 0, maxCardSelections: 1 });
-  assert.ok(await button("Confirm").isEnabled());
-  await confirm({ cardIds: [] });
+  await submit("Continue", { responseId: "$submit", cardIds: [revealedHand[1].id] });
+  await show("chooseCards", { revealChoice: true, cards: revealedHand, minCardSelections: 0, maxCardSelections: 1 });
+  assert.ok(await button("Continue").isEnabled());
+  await submit("Continue", { responseId: "$submit", cardIds: [] });
 
-  await show("chooseFromSelection", { searchKind: "name", minChoiceTotal: 1, maxChoiceTotal: 1,
+  await show("chooseFromSelection", { revealChoice: true, searchKind: "name", minChoiceTotal: 1, maxChoiceTotal: 1,
     contextCards: revealedHand.map((card, index) => ({ ...card, id: `context-card:${index}`, readOnly: true })),
     choices: [{ label: "Lightning Bolt", responseId: "choice:0", weight: 1, canRepeat: false, card: { name: "Lightning Bolt" } }] });
   const context = panel.getByRole("group", { name: "Decision context" });
@@ -142,7 +142,7 @@ async function checkChoices(viewport, touch) {
   assert.equal(await context.locator("img").count(), 2);
   await search.fill("bolt");
   await button("Lightning Bolt").press("Enter");
-  await confirm({ choiceIds: ["choice:0"] });
+  await submit("Continue", { responseId: "$submit", choiceIds: ["choice:0"] });
 
   const reprint = { ...cards[1], id: "other-ponder", setCode: "ALT", collectorNumber: "201" };
   await show("chooseCards", { cards: [cards[1], reprint], minCardSelections: 1, maxCardSelections: 1 });
@@ -212,6 +212,11 @@ async function checkChoices(viewport, touch) {
   assert.ok(await button("Confirm").isDisabled());
   await defender.getByRole("spinbutton").fill("1");
   await confirm({ damageAssignments: [{ targetId: "damage:0", damage: 2 }, { targetId: "damage:1", damage: 1 }] });
+
+  await show("revealCards", { cards: [], options: [{ kind: "acknowledge", label: "Continue", responseId: "$ack" }] });
+  await panel.getByText("No cards to show.", { exact: true }).waitFor();
+  assert.equal(await grid.count(), 0);
+  await submit("Continue", { responseId: "$ack" });
 
   await show("revealCards", { cards, options: [{ kind: "acknowledge", label: "Continue", responseId: "$ack" }] });
   assert.deepEqual(await names(), cards.map((card) => card.name));
