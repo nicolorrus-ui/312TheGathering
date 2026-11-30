@@ -214,6 +214,7 @@ async function checkChoices(viewport, touch) {
   await confirm({ damageAssignments: [{ targetId: "damage:0", damage: 2 }, { targetId: "damage:1", damage: 1 }] });
 
   await show("revealCards", { cards: [], options: [{ kind: "acknowledge", label: "Continue", responseId: "$ack" }] });
+  await panel.getByText("No cards to show.", { exact: true }).waitFor();
   assert.equal(await grid.count(), 0);
   await submit("Continue", { responseId: "$ack" });
 

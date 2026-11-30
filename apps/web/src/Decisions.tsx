@@ -142,6 +142,9 @@ export function Decision({ prompt, targetIds, toggleTarget, submit, disabled }: 
       case "mulliganPutBack":
       case "revealCards": {
         const reveal = prompt.kind === "revealCards";
+        if (reveal && prompt.cards.length === 0 && !prompt.detail) {
+          return [<p>No cards to show.</p>, false, {}] as const;
+        }
         const selectable = (card: PromptCard) => !reveal && !card.readOnly &&
           (cards.includes(card.id) || cards.length < prompt.maxCardSelections);
         const matching = prompt.cards.filter((card) => card.name.toLowerCase().includes(filter.toLowerCase()));
