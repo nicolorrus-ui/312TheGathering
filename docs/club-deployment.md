@@ -98,15 +98,30 @@ the deck available for room selection and tournament registration in this browse
 
 ## Duel controls
 
-Your hand fans out across the bottom of the table. Scroll horizontally if it
-does not fit. To play a land or cast a spell, click the card or drag it onto
-your battlefield and release it. The card stays under the point where you
-picked it up. Returning it to your hand or releasing it outside your own
-battlefield cancels the drag. Forge presents any required target, mode or
-payment choices after you play the card. Hover over a visible card to see its larger art
-on the left. The opponent's hand shows the cards revealed to you and a card
-back for each remaining card. Click a player's library when its top card is
-visible to you. The preview follows the current top and closes when it becomes hidden.
+Your hand fans out along the bottom of the table. Drag a card sideways to
+open a space between its neighbors, then release to keep that order. You can
+also take it out of the fan and bring it back before releasing. You can sort
+while the other player has priority or when a card cannot be cast. Cards you
+draw join the right end. This browser remembers your order for this game and
+seat across reloads and reconnections.
+
+Forge can give you permission to play a card from another zone. These cards
+appear at the left end of the same fan, with a tinted face and a source label.
+When both groups are present, the fan leaves one empty card position between
+them. That position narrows as the cards overlap more.
+They stay in their actual zones. When a permanent prepares a spell, the fan
+shows the spell it supplies. For example, Emeritus of Ideation stays on the
+battlefield while its Ancestral Recall copy appears in the fan. Permissions
+can persist while you wait for priority or mana.
+
+Click a playable card or drag it onto your battlefield to start its current
+Forge action. Choose its mode, targets and costs as prompted. Dropping in an
+invalid area returns the card to its slot. The original zone viewer still
+shows the card and accepts choices for targets and costs. Hover over a visible
+card for a larger view. The opponent's hand shows the cards revealed to you
+and a card back for each remaining card. Click a player's library when its top
+card is visible to you. The preview follows the current top and closes when it
+becomes hidden.
 
 The phase track on the right highlights the current Forge step. Priority
 controls sit at the bottom right. **Concede game** is in the upper-right

@@ -96,6 +96,20 @@
       ]
     },
     {
+      "name": "RulesExternalPlayable",
+      "goType": "RulesExternalPlayable",
+      "fields": [
+        {"name": "id", "type": "string", "required": true},
+        {"name": "objectId", "type": "string", "required": true},
+        {"name": "zone", "type": "string", "required": true},
+        {"name": "permissionSeat", "type": "integer", "required": true},
+        {"name": "card", "type": "object", "required": true, "ref": "RulesCardState"},
+        {"name": "operations", "type": "array", "required": true, "items": {"type": "string"}},
+        {"name": "manaCost", "type": "string", "required": false},
+        {"name": "preparedSourceId", "type": "string", "required": false}
+      ]
+    },
+    {
       "name": "RulesZoneState",
       "goType": "RulesZoneState",
       "fields": [
@@ -325,6 +339,7 @@
         {"name": "players", "type": "array", "required": true, "items": {"type": "object", "ref": "RulesPlayerState"}},
         {"name": "zones", "type": "array", "required": true, "items": {"type": "object", "ref": "RulesZoneState"}},
         {"name": "stack", "type": "array", "required": true, "items": {"type": "object", "ref": "RulesStackObject"}},
+        {"name": "externalPlayables", "type": "array", "required": false, "items": {"type": "object", "ref": "RulesExternalPlayable"}},
         {"name": "pendingCast", "type": "object", "required": false, "ref": "RulesPendingCast", "nullable": true},
         {"name": "cardMoves", "type": "array", "required": false, "items": {"type": "object", "ref": "RulesCardMove"}},
         {"name": "viewerNotices", "type": "array", "required": false, "items": {"type": "object", "ref": "RulesViewerNotice"}},

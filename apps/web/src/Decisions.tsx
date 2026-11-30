@@ -90,11 +90,11 @@ export function ConfirmationActions({ confirmation, submit }: {
   </>;
 }
 
-type Props = { prompt: Prompt; targetIds: string[]; toggleTarget: (id: string) => void;
+type Props = { prompt: Prompt; targetIds: string[]; toggleTarget: (id: string) => void; toggleCard: (id: string) => void;
   submit: (response: Response) => void; disabled: boolean };
 
-export function Decision({ prompt, targetIds, toggleTarget, submit, disabled }: Props) {
-  const [cards, setCards] = useState<string[]>([]);
+export function Decision({ prompt, targetIds, toggleTarget, toggleCard, submit, disabled }: Props) {
+  const cards = targetIds;
   const [choices, setChoices] = useState<string[]>([]);
   const [order, setOrder] = useState(() => (prompt.kind === "chooseDamageAssignmentOrder"
     ? prompt.damageTargets : prompt.orderItems).map((item) => item.responseId));
@@ -119,11 +119,6 @@ export function Decision({ prompt, targetIds, toggleTarget, submit, disabled }: 
       <button type="button" aria-label={`Move ${label} earlier`} disabled={list[0] === id} onClick={() => change(reorder(list, id, -1))}>↑</button>
       <button type="button" aria-label={`Move ${label} later`} disabled={list.at(-1) === id} onClick={() => change(reorder(list, id, 1))}>↓</button>
     </div>;
-  }
-
-  function toggleCard(id: string) {
-    setCards((previous) => previous.includes(id) ? previous.filter((card) => card !== id)
-      : previous.length < prompt.maxCardSelections ? [...previous, id] : previous);
   }
 
   const [content, enabled, response] = (() => {

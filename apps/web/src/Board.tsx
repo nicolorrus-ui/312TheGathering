@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import { useEffect, useRef, useState, type CSSProperties, type ButtonHTMLAttributes } from "react";
-import { dismissOpenDetails, dismissPanel } from "./boardMotion";
-import { cardArtURL, CardImage, imageIdentity, useCardHover, type CardHover } from "./CardImages";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ButtonHTMLAttributes } from "react";
+import { cancelCardRelease, dismissOpenDetails, dismissPanel } from "./boardMotion";
+import { cardArtURL, CardImage, useCardHover, type CardHover } from "./CardImages";
+import { CardArcLayout, type HandArcControl } from "./CardArcLayout";
+import { CardSurface, surfaceIdentity } from "./CardSurface";
 import { BroadcastOracle } from "./BroadcastOracle";
 import { CardMovements } from "./CardMovements";
 import { battlefieldChoice, BattlefieldActions } from "./BattlefieldChoice";
@@ -11,13 +13,27 @@ import { DecisionCard } from "./DecisionCard";
 import { isManaChoice, ManaChoiceMenu, type ManaAnchor } from "./ManaChoiceMenu";
 import { ConfirmationActions, Decision, DecisionPanel, Options, simpleConfirmation } from "./Decisions";
 import { useAttackDeclaration, type AttackControl } from "./useAttackDeclaration";
-import { useCardDrag } from "./useCardDrag";
+import { useCardDrag, type DragCard } from "./useCardDrag";
 import { useDuelShortcuts } from "./useDuelShortcuts";
 import { phaseControlStep, PhaseControls, usePriorityStops } from "./PhaseControls";
-import type { Card, GameMetadata, Option, Player, Prompt, Response, RulesPriority, Snapshot, Zone } from "./protocol";
+import type { Card, ExternalPlayable, GameMetadata, Option, Player, Prompt, Response, RulesPriority, Snapshot, Zone } from "./protocol";
 
 const manaColor: Record<string, string> = { W: "white", U: "blue", B: "black", R: "red", G: "green", C: "colorless" };
 const undoAction = (option: Option) => option.kind === "undoLand" || option.kind === "undoMana";
+
+const noHover: CardHover = () => {};
+const noExternal: ExternalPlayable[] = [];
+
+function activeUse(option: Option) {
+  return option.kind === "cast" || option.kind === "activateAbility" || option.kind === "playLand";
+}
+
+function surfaceProps(external?: ExternalPlayable, unavailable = false) {
+  if (!external) return {};
+  const prepared = Boolean(external.preparedSourceId);
+  const sourceLabel = prepared ? "Prepared" : external.zone[0].toUpperCase() + external.zone.slice(1);
+  return { sourceLabel, prepared, manaCost: external.manaCost, unavailable };
+}
 
 function fanPosition(index: number, count: number): CSSProperties {
   const position = count < 2 ? 0 : 2 * index / (count - 1) - 1;
@@ -25,14 +41,15 @@ function fanPosition(index: number, count: number): CSSProperties {
     "--fan-offset": `${position ** 2 * Math.min(12, (count - 1) * 2.5)}px` } as CSSProperties;
 }
 
+const disclosed = (card: Card) => Boolean(card.visible && card.identity?.name);
 const visibleFace = (card: Card) => card.visible && !card.faceDown && card.identity?.name ? card.identity : undefined;
 
-function TableCard({ card, actionable, selected, activate, drag, dragging, inspect, hover, style, attack, inZoneViewer }: {
+function TableCard({ card, actionable, selected, activate, drag, dragging, inspect, hover, style, attack, inZoneViewer, external }: {
   card: Card; actionable?: boolean; selected?: boolean; activate?: () => void;
   drag?: ButtonHTMLAttributes<HTMLButtonElement>; inspect?: () => void; hover: CardHover; style?: CSSProperties;
-  dragging?: boolean; attack?: AttackControl; inZoneViewer?: boolean;
+  dragging?: boolean; attack?: AttackControl; inZoneViewer?: boolean; external?: ExternalPlayable;
 }) {
-  const face = imageIdentity(visibleFace(card), card.copy);
+  const face = surfaceIdentity(card, Boolean(external?.preparedSourceId), external?.manaCost);
   const declaration = face && !inZoneViewer ? card.annotations?.filter((item) =>
     item.kind === "namedCard" || item.kind === "chosenType").map((item) =>
     (item.kind === "namedCard" ? "Named: " : "Type: ") + item.value).join(" · ") : undefined;
@@ -47,13 +64,12 @@ function TableCard({ card, actionable, selected, activate, drag, dragging, inspe
       onMouseEnter={(event) => hover(face, event.currentTarget)} onMouseLeave={() => hover()}
       onFocus={(event) => { if (event.currentTarget.matches(":focus-visible")) hover(face, event.currentTarget); }}
       onBlur={() => hover()} onContextMenu={inspect && ((event) => { event.preventDefault(); inspect(); })}>
-      {face && <CardImage identity={face} className="table-card-image" decorative eager compact fallbackName />}
-      {card.copy && <span className="permanent-status copy-tag" title="Copy">Copy</span>}
-      {card.summoningSick && <span className="permanent-status sickness-tag" title="Summoning sickness">zzZ</span>}
-      {!inZoneViewer && card.power !== undefined && <b className="pt">{card.power}/{card.toughness}</b>}
-      {attack?.state === "attacking" ? <span className="combat-tag">→ {attack.label}</span>
-        : card.attacking && <span className="combat-tag">Attacking</span>}
-      {Boolean(card.blocking?.length) && <span className="combat-tag">Blocking</span>}
+      <CardSurface card={card} {...surfaceProps(external, !actionable)}>
+        {!inZoneViewer && card.power !== undefined && <b className="pt">{card.power}/{card.toughness}</b>}
+        {attack?.state === "attacking" ? <span className="combat-tag">→ {attack.label}</span>
+          : card.attacking && <span className="combat-tag">Attacking</span>}
+        {Boolean(card.blocking?.length) && <span className="combat-tag">Blocking</span>}
+      </CardSurface>
     </button>
     {declaration && <span className="permanent-declaration">{declaration}</span>}
   </div>;
@@ -73,7 +89,7 @@ function PlayerChip({ player, zone, zones, active, target, selected, selectTarge
     </button>
     <div className="zones">{zones.map((name) => {
       const entry = zone(name);
-      return <button className="zone-button" type="button" key={name} data-motion-zone={name === "hand" ? undefined : name} data-seat={player.seat} disabled={!selectZone || !entry?.cards?.some(visibleFace)}
+      return <button className="zone-button" type="button" key={name} data-motion-zone={name === "hand" ? undefined : name} data-seat={player.seat} disabled={!selectZone || !entry?.cards?.some(disclosed)}
         onClick={() => entry && selectZone?.(entry)}>{name} <strong>{entry?.count ?? 0}</strong></button>;
     })}</div>
   </div>;
@@ -88,19 +104,68 @@ export function Board({ game, seat, prompt, locked, metadata, answer, back, tour
   const [reviewId, setReviewId] = useState<string>();
   const showHover = useCardHover();
   const [openedZone, setOpenedZone] = useState<{ zone: string; ownerSeat: number }>();
-  const [actionMenu, setActionMenu] = useState<{ promptId: number; options: Option[] }>();
+  const [actionMenu, setActionMenu] = useState<{ promptId: number; optionIds: string[]; externalId?: string }>();
   const [targetSelection, setTargetSelection] = useState<{ gameId: string; promptId: number; ids: string[] }>();
   const [autoPass, setAutoPass] = useState<AutoPass>();
   const manaAnchor = useRef<ManaAnchor>(undefined);
   const targetIds = targetSelection?.gameId === game.gameId && targetSelection.promptId === prompt?.promptId ? targetSelection.ids : [];
-  const isCurrent = prompt?.gameId === game.gameId;
+  const isCurrent = prompt?.gameId === game.gameId && prompt.roomId === game.roomId;
   const decision = !spectating && isCurrent && prompt?.pending ? prompt : undefined;
-  const cardDrag = useCardDrag(game.gameId, online && !locked && !game.gameOver && decision?.supported ? decision.promptId : undefined);
-  const dragging = cardDrag.dragging;
-  const dragView = dragging && game.zones.filter((zone) => zone.zone === dragging.zone)
-    .flatMap((zone) => zone.cards).find((card) => card.id === dragging.cardId);
-  const activeDrag = online && !locked && !game.gameOver && dragView && dragging?.gameId === game.gameId && dragging.promptId === decision?.promptId ? dragging : undefined;
+  const scope = JSON.stringify([game.roomId, game.gameId, seat, spectating]);
+  const arc = useRef<HandArcControl>(null);
+  const available = useMemo(() => !spectating && !game.gameOver
+    ? game.externalPlayables?.filter((entry) => entry.permissionSeat === seat) ?? noExternal : noExternal,
+  [spectating, game.gameOver, game.externalPlayables, seat]);
+  const hand = game.zones.find((entry) => entry.ownerSeat === seat && entry.zone === "hand");
+
+  const handFaces = useMemo(() => hand?.cards.filter(visibleFace) ?? [], [hand]);
+  const disclosedObjects = useMemo(() => new Set(game.zones.flatMap((zone) =>
+    zone.cards.filter(disclosed).map((card) => card.id))), [game.zones]);
+
+  // A real card can leave and re-enter a hand within one published snapshot.
+  // A grip on the old object must not carry over just because Forge reused its ID.
+  const priorHandVersions = useRef(new Map<string, number>());
+  const handVersions = useMemo(() => {
+    const versions = new Map(hand?.cards.map((card) => [card.id, priorHandVersions.current.get(card.id) ?? 0]));
+    for (const move of game.cardMoves ?? []) {
+      const id = move.to.objectId;
+      if (move.to.zone === "hand" && id && versions.has(id)) versions.set(id, Math.max(versions.get(id)!, move.id));
+    }
+    return versions;
+  }, [hand, game.cardMoves]);
+  useLayoutEffect(() => { priorHandVersions.current = handVersions; }, [handVersions]);
+
+  function projection(card: DragCard) {
+    return card.group === "external" ? available.find((item) => item.id === card.externalId && item.objectId === card.cardId) : undefined;
+  }
+  function locate(card: DragCard) {
+    if (card.gameId !== game.gameId) return;
+    if (card.group === "external") return projection(card)?.card;
+    if (card.group === "hand") return hand?.cards.find((item) => item.id === card.cardId && visibleFace(item));
+    return game.zones.filter((zone) => zone.zone === card.zone).flatMap((zone) => zone.cards).find((item) => item.id === card.cardId);
+  }
+  function playOptions(card: DragCard) {
+    const grant = projection(card);
+    if (!online || locked || game.gameOver || !decision?.supported || !locate(card)) return [];
+    return decision.options.filter((option) => option.cardId === card.cardId && activeUse(option) &&
+      (!grant || grant.operations.some((kind) => kind === option.kind)) &&
+      (decision.kind === "chooseAction" || option.kind === "cast" || option.kind === "playLand" ||
+        (card.group === "external" && decision.kind === "payManaCost")));
+  }
+  const cardDrag = useCardDrag({ gameId: game.gameId, scope, enabled: online && !spectating && !game.gameOver, arc,
+    incarnation: (card) => card.group === "hand" ? handVersions.get(card.cardId) : card.externalId,
+    isPresent: (card) => Boolean(locate(card)), canPlay: (card) => playOptions(card).length > 0,
+    onPlay: (card) => chooseAction(playOptions(card), card.externalId), onLift: () => showHover() });
+  const activeDrag = cardDrag.dragging;
+  const dragView = activeDrag && locate(activeDrag);
   const cardInMotion = Boolean(activeDrag);
+  const moves = game.cardMoves ?? [];
+  const watermark = moves.at(-1)?.id ?? 0;
+  const previousMove = useRef(watermark);
+  const movingObjectIds = new Set(moves.filter((move) => move.id > previousMove.current && move.from.objectId)
+    .map((move) => move.from.objectId!));
+  if (game.pendingCast?.from.objectId) movingObjectIds.add(game.pendingCast.from.objectId);
+  useLayoutEffect(() => { previousMove.current = watermark; }, [watermark]);
   const boardRef = useDuelShortcuts(!spectating && online && !locked && !game.gameOver && !cardInMotion && (!decision || decision.supported));
   const priority = decision?.kind === "chooseAction";
   const pass = decision?.options.find((option) => option.responseId === "$pass");
@@ -128,7 +193,7 @@ export function Board({ game, seat, prompt, locked, metadata, answer, back, tour
   }, [autoPass, autoPassCurrent]);
   useEffect(() => {
     if (openedZone && !game.zones.some((zone) => zone.ownerSeat === openedZone.ownerSeat &&
-      zone.zone === openedZone.zone && zone.cards.some(visibleFace))) setOpenedZone(undefined);
+      zone.zone === openedZone.zone && zone.cards.some(disclosed))) setOpenedZone(undefined);
   }, [game.zones, openedZone]);
   const payment = decision?.supported && decision.kind === "payManaCost" ? decision : undefined;
   const manaPrompt = !game.gameOver && isManaChoice(decision) ? decision : undefined;
@@ -150,7 +215,13 @@ export function Board({ game, seat, prompt, locked, metadata, answer, back, tour
   const boardChoice = !game.gameOver ? battlefieldChoice(decision, allPermanents) : undefined;
   const zoneFor = (who: number, zone: string) => game.zones.find((entry) => entry.ownerSeat === who && entry.zone === zone);
   const visibleZone = openedZone ? zoneFor(openedZone.ownerSeat, openedZone.zone) : undefined;
-  const libraryTop = visibleZone?.zone === "library" ? visibleZone.cards.find(visibleFace) : undefined;
+  function viewerFace(card: Card) {
+    const grant = available.find((entry) => entry.objectId === card.id);
+    if (grant) return grant.card;
+    return card.faceDown && disclosed(card) ? { ...card, faceDown: false } : card;
+  }
+  const libraryTopCard = visibleZone?.zone === "library" ? visibleZone.cards.find(disclosed) : undefined;
+  const libraryTop = libraryTopCard && viewerFace(libraryTopCard);
   const pendingCast = game.gameOver ? undefined : game.pendingCast;
   // A real stack instance inherits the announcement's render key. Abilities of
   // the same card keep their distinct stack IDs.
@@ -160,15 +231,20 @@ export function Board({ game, seat, prompt, locked, metadata, answer, back, tour
   const reviewedStackObject = reviewId ? stack.find((object) => object.id === reviewId || object.renderKey === reviewId) : undefined;
   const review: Card | undefined = libraryTop ?? (reviewedStackObject ? { id: reviewedStackObject.id, identity: reviewedStackObject.identity,
     visible: true, copy: reviewedStackObject.copy, oracle: reviewedStackObject.text, ownerSeat: -1, controllerSeat: -1 }
-    : reviewId ? game.zones.flatMap((zone) => zone.cards ?? []).find((card) => card.id === reviewId && visibleFace(card)) : undefined);
-  const hand = zoneFor(seat, "hand");
+    : reviewId ? available.find((item) => item.objectId === reviewId)?.card ??
+      visibleZone?.cards.filter(disclosed).map(viewerFace).find((card) => card.id === reviewId) ?? game.zones.flatMap((zone) => zone.cards ?? []).find((card) => card.id === reviewId && visibleFace(card)) : undefined);
   const opponentHand = zoneFor(opponent.seat, "hand");
   const opponentHandCount = opponentHand?.count ?? 0;
+  const reviewedPermission = available.find((entry) => entry.objectId === review?.id);
+  const reviewFace = review && surfaceIdentity(review, Boolean(reviewedPermission?.preparedSourceId), reviewedPermission?.manaCost);
   const notices = spectating ? undefined : game.viewerNotices;
-  const currentMenu = actionMenu?.promptId === decision?.promptId ? actionMenu?.options : undefined;
+  const actionPermission = actionMenu?.externalId ? available.find((entry) => entry.id === actionMenu.externalId) : undefined;
+  const currentMenu = actionMenu && decision?.promptId === actionMenu.promptId
+    ? decision.options.filter((option) => actionMenu.optionIds.includes(option.responseId) &&
+      (!actionMenu.externalId || actionPermission?.operations.some((kind) => kind === option.kind))) : undefined;
   const actionSource = currentMenu?.[0]?.cardId;
   const actionCard = actionSource && currentMenu?.every((option) => option.cardId === actionSource)
-    ? game.zones.flatMap((zone) => zone.cards).find((card) => card.id === actionSource) : undefined;
+    ? actionPermission?.card ?? game.zones.flatMap((zone) => zone.cards).find((card) => card.id === actionSource) : undefined;
   const respond = (response: Response) => {
     if (decision && !locked) {
       setActionMenu(undefined);
@@ -186,7 +262,7 @@ export function Board({ game, seat, prompt, locked, metadata, answer, back, tour
     else if (targetIds.length < (boardChoice?.max ?? decision.maxSelections)) setTargetSelection({ gameId: decision.gameId, promptId: decision.promptId, ids: [...targetIds, id] });
   }
 
-  function chooseAction(options: Option[]) {
+  function chooseAction(options: Option[], externalId?: string) {
     if (!decision || locked) return;
     const cardId = options[0]?.cardId;
     if (cardId) {
@@ -194,51 +270,64 @@ export function Board({ game, seat, prompt, locked, metadata, answer, back, tour
       if (source) manaAnchor.current = { gameId: game.gameId, cardId, rect: source.getBoundingClientRect() };
     }
     if (options.length === 1) return respond({ responseId: options[0].responseId });
-    if (options.length > 1) return setActionMenu({ promptId: decision.promptId, options });
+    if (options.length > 1) return setActionMenu({ promptId: decision.promptId, optionIds: options.map((option) => option.responseId), externalId });
   }
 
-  function playsCard(option: Option, zone: string) {
-    // Forge reports a card's first ability for ordinary priority. A card
-    // outside the battlefield can also offer a spell or land through its
-    // native choice, so start that choice with the same drop gesture.
-    return option.kind === "cast" || option.kind === "playLand" || (priority && zone !== "battlefield");
+  function toggleDecisionCard(id: string) {
+    if (!decision?.supported || locked || !decision.cards.some((card) => card.id === id && !card.readOnly)) return;
+    const ids = targetIds.includes(id) ? targetIds.filter((selected) => selected !== id)
+      : targetIds.length < decision.maxCardSelections ? [...targetIds, id] : targetIds;
+    setTargetSelection({ gameId: game.gameId, promptId: decision.promptId, ids });
   }
 
-  function showCard(card: Card, zone: string, fan?: { index: number; count: number }, inZoneViewer = false) {
+  function showCard(card: Card, zone: string, view: {
+    style?: CSSProperties; viewer?: boolean; inArc?: boolean; external?: ExternalPlayable; exiting?: boolean;
+  } = {}) {
+    const { external, inArc, viewer } = view;
     const targets = decision?.targets.filter((target) => target.objectId === card.id && !target.selected) ?? [];
     const boardId = zone === "battlefield" ? boardChoice?.candidates.get(card.id) : undefined;
     const chosenOnTable = Boolean(boardId && (targetIds.includes(boardId) || boardChoice?.selected.has(boardId)));
     const chooseOnTable = !locked && boardChoice && boardId && !boardChoice.selected.has(boardId) &&
       (chosenOnTable || targetIds.length < boardChoice.max) ? () => toggleTarget(boardId) : undefined;
-    const options = decision?.options.filter((option) => option.cardId === card.id && !undoAction(option)) ?? [];
-    const dragOptions = options.filter((option) => playsCard(option, zone));
-    const clickOptions = options.filter((option) => !playsCard(option, zone));
-    const canDrag = online && !locked && !game.gameOver && decision?.supported && dragOptions.length > 0;
+    const movedEntry = viewer && available.some((item) => item.objectId === card.id && item.zone === zone);
+    const options = decision?.supported ? decision.options.filter((option) => option.cardId === card.id && !undoAction(option) &&
+      !(movedEntry && activeUse(option) && (decision.kind === "chooseAction" || decision.kind === "payManaCost"))) : [];
+    const descriptor: DragCard = { cardId: card.id, zone, gameId: game.gameId,
+      group: external ? "external" : inArc ? "hand" : "zone", externalId: external?.id };
+    const play = external || inArc || viewer && !movedEntry ? playOptions(descriptor) : [];
+    const clickOptions = options.filter((option) => !play.includes(option));
+    const interact = online && !spectating && !game.gameOver && !view.exiting;
+    const canDrag = interact && (Boolean(inArc) || play.length > 0);
     const inspect = spectating || !visibleFace(card) ? undefined : () => setReviewId(card.id);
     const combat = !locked && attackPrompt && zone === "battlefield" ? attacks.cardControl(card.id) : undefined;
-    const activate = boardChoice && zone === "battlefield" ? chooseOnTable
+    const chooseInViewer = viewer && decision?.kind === "chooseCards" &&
+      decision.cards.some((item) => item.id === card.id && !item.readOnly) &&
+      (targetIds.includes(card.id) || targetIds.length < decision.maxCardSelections);
+    const activate = spectating || view.exiting ? undefined
+      : boardChoice && zone === "battlefield" ? chooseOnTable
       : attackPrompt && zone === "battlefield" ? combat?.activate
-      : spectating || canDrag && zone !== "hand" && !targets.length && !clickOptions.length ? undefined : () => {
-      if (!locked && targets.length === 1) toggleTarget(targets[0].responseId);
-      else if (online && !locked && !targets.length && clickOptions.length) chooseAction(clickOptions);
-      else if (!targets.length && canDrag && zone === "hand") chooseAction(dragOptions);
-      else if (!targets.length) inspect?.();
-    };
-    const actionable = !locked && Boolean(boardChoice ? chooseOnTable : combat?.activate || options.length || targets.length);
-    return <TableCard key={card.id} card={card} actionable={actionable} attack={combat} inZoneViewer={inZoneViewer}
-      selected={combat?.state === "choosing" || combat?.state === "attacking" || chosenOnTable || targets.some((target) => targetIds.includes(target.responseId))}
-      activate={activate} inspect={inspect} hover={hoverCard}
-      style={fan ? fanPosition(fan.index, fan.count) : undefined}
-      dragging={activeDrag?.cardId === card.id}
-      drag={canDrag ? cardDrag.handlers({ cardId: card.id, zone, gameId: game.gameId, promptId: decision.promptId },
-        () => showHover(), () => chooseAction(dragOptions)) : undefined} />;
+      : () => {
+        if (!locked && targets.length === 1 && !external) toggleTarget(targets[0].responseId);
+        else if (!locked && chooseInViewer) toggleDecisionCard(card.id);
+        else if (interact && !locked && clickOptions.length && !external) chooseAction(clickOptions);
+        else if (interact && play.length && !viewer) chooseAction(play, external?.id);
+        else inspect?.();
+      };
+    const actionable = !locked && !view.exiting && Boolean(external ? play.length : boardChoice ? chooseOnTable
+      : chooseInViewer || combat?.activate || options.length || targets.length);
+    return <TableCard key={card.id} card={card} actionable={actionable} attack={combat} inZoneViewer={viewer} external={external}
+      selected={combat?.state === "choosing" || combat?.state === "attacking" || chosenOnTable ||
+        Boolean(chooseInViewer && targetIds.includes(card.id)) || targets.some((target) => targetIds.includes(target.responseId))}
+      activate={activate} inspect={inspect} hover={inArc ? noHover : hoverCard} style={view.style}
+      dragging={activeDrag?.cardId === card.id && activeDrag.group === descriptor.group && activeDrag.zone === zone}
+      drag={canDrag ? cardDrag.handlers(descriptor) : undefined} />;
   }
 
   function showHand(zone: Zone | undefined, away: boolean) {
     const count = zone?.count ?? 0;
     const known = zone?.cards.filter(visibleFace) ?? [];
     return <div className="hand-fan">
-      {known.map((card, index) => showCard(card, "hand", { index, count }))}
+      {known.map((card, index) => showCard(card, "hand", { style: fanPosition(index, count) }))}
       {Array.from({ length: Math.max(0, count - known.length) }, (_, i) => {
         const style = fanPosition(known.length + i, count);
         return away ? <span key={i} aria-hidden="true" className="opponent-card-back card-back" style={style} />
@@ -251,7 +340,7 @@ export function Board({ game, seat, prompt, locked, metadata, answer, back, tour
     const targets = decision?.targets.filter((target) => target.seat === player.seat && !target.selected) ?? [];
     const combat = attackPrompt ? attacks.playerControl(player.seat) : undefined;
     return <PlayerChip player={player} attack={combat} zone={(zone) => zoneFor(player.seat, zone)}
-      zones={own ? ["library", "graveyard", "exile"] : ["hand", "library", "graveyard", "exile"]}
+      zones={[...(own ? [] : ["hand"]), "library", "graveyard", "exile", ...(zoneFor(player.seat, "command")?.count ? ["command"] : [])]}
       active={!game.gameOver && game.activeSeat === player.seat}
       selected={targets.some((target) => targetIds.includes(target.responseId))}
       target={!locked && Boolean(combat?.activate || targets.length === 1)}
@@ -272,7 +361,7 @@ export function Board({ game, seat, prompt, locked, metadata, answer, back, tour
     undoAction(option) || !option.cardId && option.kind !== "pass" && option.responseId !== "$pass-stack") : [];
 
   return <main ref={boardRef} className="duel" {...cardDrag.clickGuard}>
-    <section className="table" aria-label="Duel table" data-drag-active={Boolean(activeDrag)}>
+    <section className="table" aria-label="Duel table" data-drag-active={Boolean(activeDrag && playOptions(activeDrag).length)}>
       <div className="player-info opponent-info">{showPlayer(opponent, false)}</div>
       <section data-motion-zone="hand" data-seat={opponent.seat} className="hand opponent-hand revealed-hand"
         aria-label={`${spectating ? opponent.name + "'s" : "Opponent"} hand, ${opponentHandCount} cards`}>
@@ -316,21 +405,27 @@ export function Board({ game, seat, prompt, locked, metadata, answer, back, tour
         </div>
       </div>
       <section className="hand own-hand" data-motion-zone="hand" data-seat={seat} aria-label={spectating ? `${owner.name}'s hand` : "Your hand"}>
-        {showHand(hand, false)}
+        {spectating ? showHand(hand, false) : <CardArcLayout ref={arc} scope={scope} snapshot={game}
+          online={online} hand={handFaces} external={available}
+          unknownCount={Math.max(0, (hand?.count ?? 0) - handFaces.length)}
+          draggingCardId={activeDrag?.cardId} movingObjectIds={movingObjectIds}
+          visibleObjectIds={disclosedObjects}
+          renderCard={(card, external, exiting) => showCard(card, external?.zone ?? "hand", { inArc: true, external, exiting })} />}
       </section>
       <SpellStack objects={stack} targets={locked ? undefined : decision?.targets} targetIds={targetIds}
         hoverCard={hoverCard} toggleTarget={toggleTarget} inspect={(id) => { setOpenedZone(undefined); setReviewId(id); }} />
-      <CardMovements key={`${game.roomId}:${game.gameId}:${seat}:${spectating}`} game={game} online={online} pending={pendingCast} />
+      <CardMovements key={`${game.roomId}:${game.gameId}:${seat}:${spectating}`} game={game} online={online} pending={pendingCast} locked={locked} prompt={decision} />
       {!spectating && <div className="action-dock">
         {decision && !priority && !payment && !attackPrompt && !confirmation && !manaPrompt && !boardChoice && <Decision key={`${decision.gameId}:${decision.promptId}`} prompt={decision}
-          toggleTarget={toggleTarget} targetIds={targetIds} submit={respond} disabled={locked} />}
-        {currentMenu?.length && <DecisionPanel key={decision?.promptId} title="Choose an action">
+          toggleTarget={toggleTarget} targetIds={targetIds} toggleCard={toggleDecisionCard} submit={respond} disabled={locked} />}
+        {Boolean(currentMenu?.length) && currentMenu && <DecisionPanel key={decision?.promptId} title="Choose an action">
           <div data-art-focus>
-            {actionCard && <DecisionCard card={visibleFace(actionCard)} focusable />}
+            {actionCard && <DecisionCard card={surfaceIdentity(actionCard, Boolean(actionPermission?.preparedSourceId), actionPermission?.manaCost)} focusable />}
             <Options options={currentMenu} submit={respond} />
           </div>
           <footer><button type="button" className="quiet" onClick={(event) => {
             dismissPanel(event.currentTarget.closest(".decision"));
+            cancelCardRelease(event.currentTarget.closest<HTMLElement>(".duel"), actionSource);
             setActionMenu(undefined);
           }}>Close</button></footer>
         </DecisionPanel>}
@@ -377,9 +472,7 @@ export function Board({ game, seat, prompt, locked, metadata, answer, back, tour
     <PhaseControls game={game} turnLabel={turnLabel} myTurn={myTurn} {...priorityStops}
       spectatorNames={spectating ? [owner.name, opponent.name] : undefined} />
     {activeDrag && dragView && <div ref={cardDrag.floating} className="floating-hand-card" aria-hidden="true">
-      {visibleFace(dragView) ? <>
-        <CardImage identity={dragView.identity} className="table-card-image" decorative eager compact fallbackName />
-      </> : <div className="floating-card-back card-back" />}
+      <CardSurface card={dragView} {...surfaceProps(projection(activeDrag), !playOptions(activeDrag).length)} />
     </div>}
     {review && <section className="inspection" aria-label={libraryTop ? "Library top" : "Card preview"}><header className="inspection-actions">
       <button type="button" className="quiet" onClick={(event) => {
@@ -388,19 +481,19 @@ export function Board({ game, seat, prompt, locked, metadata, answer, back, tour
         if (libraryTop) setOpenedZone(undefined);
       }}>Close</button></header>
       {review.identity?.name && !review.faceDown ? <>
-        <CardImage identity={imageIdentity(review.identity, review.copy)} className="preview-card-image" eager fallbackName english={spectating} />
+        <CardImage identity={reviewFace} className="preview-card-image" eager fallbackName english={spectating} />
         {spectating && <BroadcastOracle key={cardArtURL(review.identity)} card={review.identity} />}
       </>
         : <span className="preview-card-image choice-card-back card-back" role="img" aria-label="Face-down card" />}
       {reviewedStackObject && reviewedStackObject.text && reviewedStackObject.text !== review.identity?.name && <p>{reviewedStackObject.text}</p>}
       {review.counters?.map((counter) => <p key={counter.name}>{counter.name} × {counter.value}</p>)}
     </section>}
-    {visibleZone && visibleZone.zone !== "library" && !review && visibleZone.cards.some(visibleFace) && <section className="inspection" aria-label="Zone contents"><header><h2>{visibleZone.zone}</h2>
+    {visibleZone && visibleZone.zone !== "library" && !review && visibleZone.cards.some(disclosed) && <section className="inspection" aria-label="Zone contents"><header><h2>{visibleZone.zone}</h2>
       <button type="button" className="quiet" onClick={(event) => {
         dismissPanel(event.currentTarget.closest(".inspection"));
         setOpenedZone(undefined);
       }}>Close</button></header>
-      <div className="choice-grid">{visibleZone.cards.filter(visibleFace).map((card) => showCard(card, visibleZone.zone, undefined, true))}</div>
+      <div className="choice-grid">{visibleZone.cards.filter(disclosed).map((card) => showCard(viewerFace(card), visibleZone.zone, { viewer: true }))}</div>
     </section>}
   </main>;
 }

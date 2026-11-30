@@ -420,6 +420,9 @@ func normalizeForgeSnapshotForSeat(roomID string, game forgeRoomGame, view forge
 		}
 		snapshot.Zones = append(snapshot.Zones, projected)
 	}
+	if viewerSeat >= 0 && !view.GameOver && len(view.ExternalPlayables) != 0 {
+		snapshot.ExternalPlayables = projectedExternalPlayables(view.ExternalPlayables, snapshot.Zones, viewerSeat, seatForID)
+	}
 	for _, stackObject := range view.Stack {
 		controllerSeat, err := seatForID(stackObject.ControllerID)
 		if err != nil {

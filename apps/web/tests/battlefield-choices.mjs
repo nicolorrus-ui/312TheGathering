@@ -12,7 +12,9 @@ const card = (id, name, seat) => ({ id, identity: { name }, visible: true, owner
 const mine = card("card-1", "Temple Garden", 0), theirs = card("card-2", "Temple Garden", 1);
 mine.land = theirs.land = true;
 const bear = card("card-3", "Grizzly Bears", 1), bolt = card("card-4", "Lightning Bolt", 1);
+const grave = card("card-5", "Slitherhead", 0);
 const zones = [
+  { ownerSeat: 0, zone: "graveyard", cards: [grave], count: 1 },
   { ownerSeat: 0, zone: "battlefield", cards: [mine], count: 1 },
   { ownerSeat: 1, zone: "battlefield", cards: [theirs, bear], count: 2 },
   { ownerSeat: 1, zone: "hand", cards: [bolt], count: 1 },
@@ -38,7 +40,9 @@ async function exercise(touch) {
       send("session.welcome", { seat: 0, resumeToken: "table-seat", roomId, forgeRulesAvailable: true });
       send("room.snapshot", { roomId, phase: "started", seats: players.map(({ name }) => ({ occupied: true, displayName: name })) });
       send("rules.snapshot", { roomId, gameId, turn: 1, activeSeat: 0, prioritySeat: 0, step: "main1",
-        players, zones, stack: [], gameOver: false });
+        players, zones, stack: [], gameOver: false, externalPlayables: [
+          { id: "grave-5", objectId: grave.id, card: grave, zone: "graveyard", permissionSeat: 0, operations: ["activateAbility"] },
+        ] });
     });
   });
   await page.goto(process.env.CLUB_TEST_URL ?? "http://127.0.0.1:57320");
@@ -98,6 +102,19 @@ async function exercise(touch) {
   await prompt("chooseBoardTargets", { minSelections: 1, maxSelections: 1, targets: [target(bear, "target:0"), player] }, false);
   await select(panel.getByRole("button", { name: player.label }));
   await answer(panel.getByRole("button", { name: "Confirm" }), { targetIds: [player.responseId] });
+  // A projected card still accepts Forge target and cost selections in its original zone.
+  for (const isCost of [false, true]) {
+    const fields = isCost ? { includesOtherZones: true, minCardSelections: 1, maxCardSelections: 1, cards: [candidate(grave)] }
+      : { minSelections: 1, maxSelections: 1, targets: [target(grave, "target:grave")] };
+    await prompt(isCost ? "chooseCards" : "chooseBoardTargets", fields, false);
+    await select(panel.getByRole("button", { name: "Minimize" }));
+    await select(page.locator('.zone-button[data-motion-zone="graveyard"][data-seat="0"]'));
+    const viewer = page.getByRole("region", { name: "Zone contents" });
+    await select(viewer.getByRole("button", { name: grave.identity.name, exact: true }));
+    await select(viewer.getByRole("button", { name: "Close" }));
+    await select(panel.getByRole("button", { name: "Expand" }));
+    await answer(panel.getByRole("button", { name: "Confirm" }), isCost ? { cardIds: [grave.id] } : { targetIds: ["target:grave"] });
+  }
   assert.deepEqual(errors, []);
   await page.close();
 }

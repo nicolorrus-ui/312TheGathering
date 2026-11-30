@@ -44,6 +44,7 @@ public final class NativeSnapshotRegressionTest {
                 return null;
             });
             run();
+            externalPermissions();
         }
     }
 
@@ -254,6 +255,187 @@ public final class NativeSnapshotRegressionTest {
         state = NativeSnapshot.capture(game, "snapshot-regression", -1, owner);
         check(!findCard(state, clone).has("copy") && !findCard(state, original).get("summoningSick").getAsBoolean(),
                 "expired copy or sickness marker persisted");
+    }
+
+    private static void externalPermissions() {
+        Game game = new Match(new GameRules(GameType.Constructed), List.of(
+                new RegisteredPlayer(new Deck()).setPlayer(new LobbyPlayerHuman("Actor")),
+                new RegisteredPlayer(new Deck()).setPlayer(new LobbyPlayerHuman("Opponent"))), "permissions").createGame();
+        Player actor = game.getPlayers().get(0), opponent = game.getPlayers().get(1);
+        game.setAge(GameStage.Play);
+        game.getPhaseHandler().devModeSet(PhaseType.UPKEEP, opponent, false, 4);
+        List<Card> graveSpells = List.of("Deep Analysis", "Raven's Crime", "Radical Idea",
+                "Uro, Titan of Nature's Wrath", "Malevolent Hermit", "Raffine's Guidance",
+                "Detective's Phoenix", "Brokkos, Apex of Forever", "Tenacious Underdog").stream()
+                .map(name -> card(game, actor, name, ZoneType.Graveyard)).toList();
+        Card unearth = card(game, actor, "Hellspark Elemental", ZoneType.Graveyard);
+        Card automatic = card(game, actor, "Bloodghast", ZoneType.Graveyard);
+        Card island = card(game, actor, "Island", ZoneType.Graveyard);
+        Card crucible = card(game, actor, "Crucible of Worlds", ZoneType.Battlefield);
+        Card ordinary = card(game, actor, "Grizzly Bears", ZoneType.Exile);
+        Card foretold = card(game, actor, "Saw It Coming", ZoneType.Exile);
+        foretold.turnFaceDown(true);
+        foretold.addMayLookFaceDownExile(actor);
+        foretold.setForetold(true);
+        foretold.setTurnInZone(4);
+        Card plotted = card(game, actor, "Slickshot Show-Off", ZoneType.Exile);
+        plotted.setPlotted(true);
+        plotted.setTurnInZone(4);
+        game.getAction().checkStaticAbilities();
+        JsonObject own = NativeSnapshot.capture(game, "permissions", 0, opponent);
+        for (Card spell : graveSpells) expectRoute(own, spell, "cast");
+        expectRoute(own, unearth, "activateAbility");
+        expectRoute(own, island, "playLand");
+        expectRoute(own, plotted, "cast");
+        expectRoute(own, foretold, "cast");
+        JsonObject face = external(own, foretold);
+        check("Instant".equals(face.get("typeLine").getAsString()) && face.get("oracle").getAsString().contains("Counter target spell")
+                && "{1}{U}{U}".equals(face.get("manaCost").getAsString())
+                && findCard(own, foretold).get("isFaceDown").getAsBoolean(), "foretold face or zone flag lost");
+        check(external(own, automatic) == null && external(own, ordinary) == null,
+                "an automatic trigger or ordinary exiled card created a permission");
+        check(!NativeSnapshot.capture(game, "permissions", 1, opponent).has("externalPlayables"),
+                "opponent received another player's external permissions");
+        check(!NativeSnapshot.capture(game, "permissions", -1, opponent).has("externalPlayables"),
+                "spectator received private permissions");
+        check(!NativeSnapshot.capture(game, "permissions", 1, opponent).toString().contains("Saw It Coming"),
+                "face-down foretold identity exposed to the opponent");
+        Card second = card(game, actor, "Ramunap Excavator", ZoneType.Battlefield);
+        game.getAction().checkStaticAbilities();
+        String firstId = external(own, island).get("id").getAsString();
+        game.getAction().moveToGraveyard(crucible, null);
+        game.getAction().checkStaticAbilities();
+        own = NativeSnapshot.capture(game, "permissions", 0, opponent);
+        check(firstId.equals(external(own, island).get("id").getAsString()), "loss of one grant changed identity");
+        game.getAction().moveToGraveyard(second, null);
+        game.getAction().checkStaticAbilities();
+        own = NativeSnapshot.capture(game, "permissions", 0, opponent);
+        check(external(own, island) == null && findCard(own, island) != null,
+                "loss of final grant must remove the route and preserve the graveyard card");
+        // A real spell script remembers objects and installs a continuous permission in Command.
+        Card impulse = card(game, actor, "Act on Impulse", ZoneType.Stack);
+        card(game, actor, "Forest", ZoneType.Library);
+        card(game, actor, "Shock", ZoneType.Library);
+        card(game, actor, "Island", ZoneType.Library);
+        SpellAbility exileThree = impulse.getFirstSpellAbility();
+        exileThree.setActivatingPlayer(actor);
+        forge.game.ability.AbilityUtils.resolve(exileThree);
+        List<Card> three = actor.getCardsIn(ZoneType.Exile).stream().filter(c -> !List.of(ordinary, plotted, foretold).contains(c)).toList();
+        check(three.size() == 3, "Act on Impulse did not exile three cards");
+        own = NativeSnapshot.capture(game, "permissions", 0, opponent);
+        for (Card c : three) expectRoute(own, c, c.isLand() ? "playLand" : "cast");
+        game.getEndOfTurn().executeUntil();
+        game.getAction().checkStaticAbilities();
+        own = NativeSnapshot.capture(game, "permissions", 0, opponent);
+        for (Card c : three) check(external(own, c) == null && c.isInZone(ZoneType.Exile), "expired grant affected zone or persisted");
+
+        Card modal = card(game, actor, "Sea Gate Restoration", ZoneType.Exile);
+        modal.setPlotted(true);
+        own = NativeSnapshot.capture(game, "permissions", 0, actor);
+        expectRoute(own, modal, "cast");
+        check(external(own, modal).getAsJsonArray("operations").size() == 1, "plot granted the reverse land face");
+        modal.setPlotted(false);
+        Card host = card(game, actor, "Hostage Taker", ZoneType.Battlefield);
+        host.addRemembered(modal);
+        host.addStaticAbility(host.getSVar("STPlay"));
+        game.getAction().checkStaticAbilities();
+        own = NativeSnapshot.capture(game, "permissions", 0, actor);
+        expectRoute(own, modal, "cast");
+        check(external(own, modal).getAsJsonArray("operations").size() == 1, "cast-only grant exposed land route");
+        host.addStaticAbility(impulse.getSVar("Play"));
+        game.getAction().checkStaticAbilities();
+        own = NativeSnapshot.capture(game, "permissions", 0, actor);
+        expectRoute(own, modal, "playLand");
+        expectRoute(own, modal, "cast");
+        Card unavailable = card(game, actor, "Ancestral Vision", ZoneType.Graveyard);
+        unavailable.addIntrinsicKeyword("Flashback");
+        check(external(NativeSnapshot.capture(game, "permissions", 0, actor), unavailable) == null,
+                "bare flashback granted a no-cost card a cast route");
+
+        Card ordinaryAdventure = card(game, actor, "Bonecrusher Giant", ZoneType.Exile);
+        Card onStack = card(game, actor, "Bonecrusher Giant", ZoneType.Stack);
+        onStack.setState(forge.card.CardStateName.Secondary, true);
+        SpellAbility stomp = onStack.getFirstSpellAbility();
+        stomp.setActivatingPlayer(actor);
+        var resolution = forge.game.ability.AbilityKey.newMap();
+        resolution.put(forge.game.ability.AbilityKey.StackSa, stomp);
+        resolution.put(forge.game.ability.AbilityKey.Fizzle, false);
+        game.getAction().moveToGraveyard(onStack, null, resolution);
+        game.getAction().checkStaticAbilities();
+        Card onAdventure = game.getCardState(onStack);
+        check(onAdventure.isInZone(ZoneType.Exile) && onAdventure.isOnAdventure(), "Stomp did not resolve to Adventure exile");
+        own = NativeSnapshot.capture(game, "permissions", 0, actor);
+        expectRoute(own, onAdventure, "cast");
+        check(external(own, ordinaryAdventure) == null, "ordinary exiled Adventure acquired a cast permission");
+        Card top = card(game, actor, "Island", ZoneType.Library);
+        Card unknown = card(game, actor, "Demonic Tutor", ZoneType.Library);
+        card(game, actor, "Courser of Kruphix", ZoneType.Battlefield);
+        game.getAction().checkStaticAbilities();
+        own = NativeSnapshot.capture(game, "permissions", 0, opponent);
+        expectRoute(own, top, "playLand");
+        check(external(own, unknown) == null, "non-top library card got a permission");
+
+        // One physical Hellspark can be unearthed or cast with Lurrus.
+        Card lurrus = card(game, actor, "Lurrus of the Dream-Den", ZoneType.Battlefield);
+        game.getPhaseHandler().devModeSet(PhaseType.MAIN1, actor, false, 5);
+        game.getAction().checkStaticAbilities();
+        own = NativeSnapshot.capture(game, "permissions", 0, actor);
+        expectRoute(own, unearth, "activateAbility");
+        expectRoute(own, unearth, "cast");
+        check(own.getAsJsonArray("externalPlayables").asList().stream().filter(value ->
+                value.getAsJsonObject().get("objectId").getAsString().equals(NativeSnapshot.cardId(unearth))).count() == 1,
+                "two native routes created duplicate entries");
+        game.getAction().moveToGraveyard(lurrus, null);
+        game.getAction().checkStaticAbilities();
+        own = NativeSnapshot.capture(game, "permissions", 0, actor);
+        check(external(own, unearth).getAsJsonArray("operations").size() == 1, "removed route survived its grant");
+        expectRoute(own, unearth, "activateAbility");
+
+        Card first = card(game, actor, "Emeritus of Ideation", ZoneType.Battlefield);
+        Card twin = card(game, actor, "Emeritus of Ideation", ZoneType.Battlefield);
+        prepare(game, actor, first);
+        prepare(game, actor, twin);
+        Card recall = first.getPreparedSpell(), twinRecall = twin.getPreparedSpell();
+        own = NativeSnapshot.capture(game, "permissions", 0, opponent);
+        check(!external(own, recall).get("id").equals(external(own, twinRecall).get("id"))
+                && external(own, recall).get("preparedSourceId").getAsString().equals(NativeSnapshot.cardId(first))
+                && external(own, twinRecall).get("preparedSourceId").getAsString().equals(NativeSnapshot.cardId(twin)),
+                "two prepared spells do not map back to their respective sources");
+        first.addTempController(opponent, game.getNextTimestamp());
+        game.getAction().checkStaticAbilities();
+        check(external(NativeSnapshot.capture(game, "permissions", 0, opponent), recall) == null,
+                "former controller kept a prepared permission");
+        expectRoute(NativeSnapshot.capture(game, "permissions", 1, opponent), recall, "cast");
+        first.setPrepared(null);
+        prepare(game, opponent, first);
+        check(!NativeSnapshot.cardId(recall).equals(NativeSnapshot.cardId(first.getPreparedSpell())), "new prepared copy reused old object");
+        game.getAction().moveToGraveyard(twin, null);
+        check(external(NativeSnapshot.capture(game, "permissions", 0, opponent), twinRecall) == null,
+                "prepared permission survived its source leaving");
+        System.out.println("PASS native external spell, land, activation, permission expiry, prepared identity and privacy");
+    }
+
+    private static void prepare(Game game, Player actor, Card creature) {
+        SpellAbility prepare = AbilityFactory.getAbility("DB$ AlterAttribute | Defined$ Self | Attributes$ Prepared", creature);
+        prepare.setActivatingPlayer(actor);
+        forge.game.ability.AbilityUtils.resolve(prepare);
+        game.getAction().checkStaticAbilities();
+    }
+
+    private static JsonObject external(JsonObject snapshot, Card card) {
+        if (snapshot.has("externalPlayables")) {
+            for (var value : snapshot.getAsJsonArray("externalPlayables")) {
+                var entry = value.getAsJsonObject();
+                if (entry.get("objectId").getAsString().equals(NativeSnapshot.cardId(card))) return entry;
+            }
+        }
+        return null;
+    }
+
+    private static void expectRoute(JsonObject snapshot, Card card, String route) {
+        JsonObject entry = external(snapshot, card);
+        check(entry != null && entry.getAsJsonArray("operations").asList().stream()
+                .anyMatch(value -> route.equals(value.getAsString())), "missing " + route + " for " + card.getName());
     }
 
     private static Card card(Game game, Player owner, String name, ZoneType zone) {

@@ -332,6 +332,16 @@ the actual destination after resolution, countering, or a replacement effect.
 Library endpoints identify the pile only. A client joining or reconnecting
 starts at the latest movement and does not replay the backlog.
 
+An authenticated seat's optional `externalPlayables` lists its Forge permissions
+to cast, play a land, or activate an ability from an external zone. Each entry
+joins an identity-visible card in that seat's current zone projection. The `id`
+identifies one stay in that zone, and `objectId` links the entry to the current
+prompt's card options. `preparedSourceId` links a prepared spell to a visible
+battlefield permanent when available. Permission can persist across priority,
+timing and payment changes. To act, a player submits the current prompt ID and
+one of its offered response IDs. Public journals, spectator projections and
+spectators with hand visibility receive no permission list.
+
 Each player also carries a `commanders` array (empty for ordinary decks).
 Entries contain the public designation `name`, native command-zone `casts`,
 and native `tax` surcharge before other cost adjustments. Optional `objectId`

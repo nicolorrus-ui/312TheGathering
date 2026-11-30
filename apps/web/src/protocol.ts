@@ -18,14 +18,19 @@ export type Card = {
 export type Counter = { name: string; value: number };
 export type Player = { liveLibraryCounts?: Record<string, number>; seat: number; name: string; life: number; manaPool: Counter[]; status: string };
 export type Zone = { zone: string; ownerSeat: number; count: number; cards: Card[] };
+export type ExternalPlayable = {
+  id: string; objectId: string; zone: string; permissionSeat: number; card: Card;
+  operations: ("cast" | "playLand" | "activateAbility")[]; manaCost?: string; preparedSourceId?: string;
+};
 export type MoveEndpoint = { zone: string; seat: number; objectId?: string };
 export type CardMove = { id: number; castId?: string; from: MoveEndpoint; to: MoveEndpoint };
 export type PendingCast = { id: string; controllerSeat: number; from: MoveEndpoint; identity: Identity };
-export type StackObject = { id: string; copy?: boolean; castId?: string; identity: Identity; text: string; controllerSeat: number };
+export type StackObject = { id: string; copy?: boolean; castId?: string; sourceId?: string; identity: Identity; text: string; controllerSeat: number };
 export type Snapshot = {
   roomId: string; gameId: string; turn: number; step: string; activeSeat: number; prioritySeat: number;
   players: Player[]; zones: Zone[]; stack: StackObject[]; gameOver: boolean; winnerSeat?: number;
   promptFollows?: boolean; cardMoves?: CardMove[]; pendingCast?: PendingCast;
+  externalPlayables?: ExternalPlayable[];
   viewerNotices?: { id: number; turn: number; text: string }[];
 };
 export type Option = { responseId: string; kind: string; label: string; cardId?: string };

@@ -20,7 +20,7 @@ ROOT = Path(__file__).resolve().parents[1]
 FORGE = ROOT / "third_party/forge-runtime"
 NATIVE_TESTS = (
     "NativeAutoPayRegressionTest", "NativeManaUndoRegressionTest", "NativePriorityManaUndoRegressionTest",
-    "NativeManaChoiceRegressionTest", "NativeLotusBloomRegressionTest", "NativeSnapshotRegressionTest",
+    "NativeManaChoiceRegressionTest", "NativeLotusBloomRegressionTest", "NativeSnapshotRegressionTest", "NativeTurnAccessRegressionTest",
     "NativeChoiceCardRegressionTest", "NativeReplacementOrderRegressionTest", "NativePaymentIdRegressionTest",
     "NativePromptWaitRegressionTest", "NativeCrashDiagnosticsRegressionTest",
     "NativeTargetClickRegressionTest", "NativeAttackDeclarationRegressionTest",

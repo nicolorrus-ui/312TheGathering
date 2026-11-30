@@ -4,7 +4,7 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState, ty
 import type { Identity } from "./protocol";
 import { BroadcastOracle } from "./BroadcastOracle";
 
-type ImageIdentity = Identity & { tokenCopy?: boolean };
+type ImageIdentity = Identity & { tokenCopy?: boolean; spellDetails?: { manaCost?: string; typeLine?: string; oracle?: string } };
 export function imageIdentity(face?: Identity, copy?: boolean): ImageIdentity | undefined {
   return face?.token && copy ? { ...face, tokenCopy: true } : face;
 }
@@ -106,13 +106,13 @@ export function CardImages({ children, broadcast = false }: { children: ReactNod
   </CardHoverContext.Provider></ImagePackContext.Provider>;
 }
 
-export function CardImage({ identity, className, decorative = false, eager = false, compact = false, revision, fallbackName = false, english = false }: {
-  identity?: ImageIdentity; className: string; decorative?: boolean; eager?: boolean; compact?: boolean; revision?: number; fallbackName?: boolean; english?: boolean;
+export function CardImage({ identity, className, decorative = false, eager = false, compact = false, revision, fallbackName = false, english = false, art }: {
+  identity?: ImageIdentity; className: string; decorative?: boolean; eager?: boolean; compact?: boolean; revision?: number; fallbackName?: boolean; english?: boolean; art?: string;
 }) {
   const pack = useContext(ImagePackContext);
   const [failed, setFailed] = useState<string[]>([]);
   if (!identity?.name) return null;
-  if (pack === undefined && !english) return fallbackName
+  if (pack === undefined && !english && !art) return fallbackName
     ? <span className={`${className} card-image-loading`} aria-hidden="true" /> : null;
 
   const name = identity.name.trim().normalize("NFC").toLowerCase();
@@ -131,7 +131,16 @@ export function CardImage({ identity, className, decorative = false, eager = fal
   const sources = english ? [remote, copiedOriginal] : import.meta.env.MODE === "club-debug" && (set || number)
     ? [printing?.faces && Object.keys(printing.faces).length ? printedFace : printedFront, remote]
     : [printedFace, printedFront, ...(set && number ? [remote, named] : [named, remote])];
-  const src = sources.find((source) => source && !failed.includes(source));
+  const src = [art, ...sources].find((source) => source && !failed.includes(source));
+  if (!src && fallbackName && identity.spellDetails) {
+    const { manaCost, typeLine, oracle } = identity.spellDetails;
+    return <span role="img" aria-label={identity.name} className={`${className} card-spell-face`}
+      data-long-rules={(oracle?.length ?? 0) > 170 || undefined}>
+      <span className="spell-face-title"><span>{identity.name}</span><span className="spell-face-cost">{manaCost}</span></span>
+      {typeLine && <span className="spell-face-type">{typeLine}</span>}
+      {oracle && <span className="spell-face-rules">{oracle}</span>}
+    </span>;
+  }
   if (!src) return fallbackName ? <span className={`${className} card-image-fallback`} role="img"
     aria-label={identity.name}>{identity.name}</span> : null;
 
@@ -140,7 +149,7 @@ export function CardImage({ identity, className, decorative = false, eager = fal
     onError={() => setFailed((previous) => [...previous.slice(-7), src])} />;
 }
 
-export function CardHoverPreview({ identity }: { identity: Identity }) {
+export function CardHoverPreview({ identity }: { identity: ImageIdentity }) {
   return <div className="card-hover-preview" aria-hidden="true">
     <CardImage identity={identity} className="card-hover-preview-image" decorative eager fallbackName />
   </div>;

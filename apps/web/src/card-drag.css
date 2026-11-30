@@ -1,0 +1,16 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* SPDX-FileCopyrightText: 2026 Hexproof contributors */
+.duel .table-card[data-card-grip] { touch-action: none; cursor: grab; user-select: none; }
+.duel .table-card[data-grip-state="pressed"] {
+  cursor: grabbing;
+  --card-sheen: .025;
+  --card-lift: 0;
+}
+.duel .table-card[data-grip-state="pressed"] .card-surface {
+  transform: translateZ(-.75px);
+}
+.duel .floating-hand-card {
+  transform-style: preserve-3d;
+  touch-action: none;
+  user-select: none;
+}
