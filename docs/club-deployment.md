@@ -107,6 +107,8 @@ seat across reloads and reconnections.
 
 Forge can give you permission to play a card from another zone. These cards
 appear at the left end of the same fan, with a tinted face and a source label.
+When both groups are present, the fan leaves one empty card position between
+them. That position narrows as the cards overlap more.
 They stay in their actual zones. When a permanent prepares a spell, the fan
 shows the spell it supplies. For example, Emeritus of Ideation stays on the
 battlefield while its Ancestral Recall copy appears in the fan. Permissions

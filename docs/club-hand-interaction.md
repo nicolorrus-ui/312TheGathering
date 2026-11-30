@@ -27,9 +27,15 @@ The storage key includes the room, game and seat. A gap beyond retained
 movement history falls back to the current snapshot.
 
 `CardArcLayout.tsx`, `handArcGeometry.ts` and `handArcMotion.ts` position both
-groups using one radius, sized to the available width. New external entries
-start at the left edge. During a reorder the other cards move to the insertion
-preview. Hysteresis at the resting slot midpoints keeps the insertion stable.
+groups using one radius. When both groups are present, the layout skips one
+ordinary position between them. The two cards across the boundary are two
+normal center-to-center steps apart, so the spacing follows the overlap in
+the fan. The empty slot has no card or controls. On narrow screens the hand
+occupies a full row. Crowded rows scroll horizontally and can scroll while
+a player drags near a hand edge.
+New external entries start at the left edge. During a reorder the other cards
+move to the insertion preview. Hysteresis at the resting slot midpoints keeps
+the insertion stable.
 Committing that order only updates this browser. The original zone viewer
 still offers card inspection and participates in Forge targets and costs.
 
@@ -49,10 +55,10 @@ point at the pointer and uses the actual pointer-up coordinates for hit tests.
 | Perspective | 680 px |
 | Hover | 26 px lift, 1.12× size and 11 px of neighbor clearance |
 | Drag | 1.09× size, up to 12° tilt and 5° in-plane rotation |
-| Gap between groups | Up to 14 px |
+| Group spacing | One empty position at the current fan spacing |
 | Flight staggering | 35 ms entering, 30 ms exiting |
 
-These settings live in `cardPhysics.ts`. Animation frames write local
+The motion settings live in `cardPhysics.ts`. Animation frames write local
 transforms and stop when the springs settle. Reduced motion removes inertia
 and nonessential flights.
 

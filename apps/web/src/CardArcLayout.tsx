@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Hexproof contributors
 
-import { useImperativeHandle, useLayoutEffect, useReducer, useRef, type ReactNode, type Ref } from "react";
+import { useImperativeHandle, useLayoutEffect, useReducer, useRef, type CSSProperties, type ReactNode, type Ref } from "react";
 import { releaseOwnsCard } from "./boardMotion";
 import { useCardHover } from "./CardImages";
 import { CardSurface, surfaceIdentity } from "./CardSurface";
@@ -25,10 +25,18 @@ type Props = {
   renderCard(card: Card, external: ExternalPlayable | undefined, exiting: boolean): ReactNode;
 };
 type Row = { key: string; card?: Card; external?: ExternalPlayable; exiting?: boolean };
-type Metrics = { rect: DOMRect; cardWidth: number; cardHeight: number; midY: number; slots: ArcSlot[]; keys: string[]; awake: boolean };
+type Metrics = { rect: DOMRect; viewport: DOMRect; firstHand?: number; cardWidth: number; cardHeight: number; midY: number; slots: ArcSlot[]; keys: string[]; awake: boolean };
 type Preview = { id: string; index: number };
 const handKey = (id: string) => "hand:" + id;
 const externalKey = (id: string) => "external:" + id;
+
+function insideRestingFace(layout: Metrics, index: number, x: number, y: number, slop = 0) {
+  const slot = layout.slots[index];
+  const dx = x - layout.rect.left - slot.x, dy = y - layout.midY - slot.y;
+  const c = Math.cos(slot.angle), s = Math.sin(slot.angle);
+  return Math.abs(dx * c + dy * s) <= layout.cardWidth / 2 + slop &&
+    Math.abs(-dx * s + dy * c) <= layout.cardHeight / 2 + slop;
+}
 
 export function CardArcLayout(props: Props) {
   return <HandFan key={props.scope} {...props} />;
@@ -44,6 +52,8 @@ function HandFan({ ref, scope, hand, external, online, unknownCount = 0, draggin
   const preview = useRef<Preview>(undefined);
   const hovered = useRef<string>(undefined);
   const measured = useRef<Metrics>(undefined);
+  const panFrame = useRef(0);
+  const pan = useRef<{ id: string; x: number; y: number; speed: number; last: number }>(undefined);
   const frame = useRef(0);
   const lastTime = useRef(0);
   const initialized = useRef(false);
@@ -111,14 +121,19 @@ function HandFan({ ref, scope, hand, external, online, unknownCount = 0, draggin
     const nodes = Array.from(panel.children) as HTMLElement[];
     const cardWidth = nodes[0]?.offsetWidth ?? 64;
     const rect = panel.getBoundingClientRect();
-    const slots = arcSlots(count, live.length, rect.width, cardWidth);
+    const cardHeight = nodes[0]?.offsetHeight ?? cardWidth * 1.39;
+    const slots = arcSlots(count, live.length, rect.width, cardWidth, cardHeight);
+    const mixed = live.length > 0 && live.length < count;
+    const firstHand = mixed ? slots[live.length].x : undefined;
     const p = preview.current;
     const visualHand = p && order.includes(p.id) ? reorderAt(order, p.id, Math.min(p.index, order.length - 1)) : order;
     const arranged = [...live.map(entry => externalKey(entry.id)), ...visualHand.map(handKey),
       ...rows.slice(live.length + order.length, count).map(row => row.key)];
-    const cardHeight = nodes[0]?.offsetHeight ?? cardWidth * 1.39;
-    const midY = rect.top + (nodes[0]?.offsetTop ?? 0) + cardHeight / 2;
-    measured.current = { rect, cardWidth, cardHeight, midY, slots, keys: arranged, awake: online };
+    const top = rect.top + parseFloat(getComputedStyle(panel).paddingTop);
+    const midY = top + cardHeight / 2;
+    panel.style.setProperty("--arc-origin-x", rect.left + "px");
+    panel.style.setProperty("--arc-origin-y", top + "px");
+    measured.current = { rect, viewport: panel.parentElement!.getBoundingClientRect(), firstHand, cardWidth, cardHeight, midY, slots, keys: arranged, awake: online };
     const index = new Map(arranged.map((key, i) => [key, i]));
     const hoverIndex = !draggingCardId && hovered.current ? index.get(hovered.current) : undefined;
     const present = new Set(rows.map(row => row.key));
@@ -178,7 +193,7 @@ function HandFan({ ref, scope, hand, external, online, unknownCount = 0, draggin
       } else if (changing && motion.phase === "idle") motion.phase = "settling";
       motion.node = node; motion.button = button;
       motion.target = target; motion.base = base;
-      node.style.left = (base - cardWidth / 2) + "px";
+      node.style.setProperty("--arc-slot-left", (base - cardWidth / 2) + "px");
       node.style.zIndex = String(hoverIndex === i ? count + 3 : i + 2);
       node.dataset.arcIndex = String(i);
       node.toggleAttribute("data-arc-hover", hoverIndex === i);
@@ -203,7 +218,26 @@ function HandFan({ ref, scope, hand, external, online, unknownCount = 0, draggin
     targets();
   }
 
+  function stopPan() {
+    cancelAnimationFrame(panFrame.current);
+    panFrame.current = 0;
+    pan.current = undefined;
+  }
+
+  function advancePan(now: number) {
+    panFrame.current = 0;
+    const run = pan.current, viewport = root.current?.parentElement;
+    if (!run || !viewport) return;
+    const before = viewport.scrollLeft;
+    viewport.scrollLeft += run.speed * Math.min(50, now - run.last) / 1000;
+    if (viewport.scrollLeft === before) { stopPan(); return; }
+    run.last = now;
+    targets();
+    previewAt(run.id, run.x, run.y);
+  }
+
   function clear() {
+    stopPan();
     if (preview.current) {
       preview.current = undefined;
       targets();
@@ -213,10 +247,31 @@ function HandFan({ ref, scope, hand, external, online, unknownCount = 0, draggin
   function previewAt(id: string, x: number, y: number) {
     const geometry = measured.current;
     if (!geometry || !geometry.awake || !order.includes(id)) { clear(); return false; }
-    const { rect, slots } = geometry;
+    const { rect, viewport, firstHand, slots } = geometry;
     const local = x - rect.left;
-    const left = live.length ? (slots[live.length - 1].x + slots[live.length].x) / 2 : 0;
-    if (local < left || local > rect.width || y < rect.top || y > rect.bottom) { clear(); return false; }
+    if (x < viewport.left || x > viewport.right || local < 0 ||
+        local > rect.width || y < rect.top || y > rect.bottom) { clear(); return false; }
+    if (firstHand !== undefined) {
+      // The omitted slot has no hit target. The visible faces can overlap
+      // it in dense hands, so let the actual uppermost hand face accept a
+      // reorder even on the left side of its center.
+      const hit = document.elementFromPoint(x, y)?.closest<HTMLElement>("[data-arc-group]");
+      const group = hit && root.current?.contains(hit) && !hit.inert ? hit.dataset.arcGroup : undefined;
+      // Previewing insertion can move the first hand face out from under
+      // the pointer before pointerup. Preserve its already accepted resting
+      // footprint until the pointer actually leaves, including corner hits.
+      const retained = preview.current?.id === id && preview.current.index === 0 &&
+        insideRestingFace(geometry, live.length, x, y, 1);
+      if (!retained && (group === "external" || (!group && local < firstHand))) { clear(); return false; }
+    }
+    const edge = cardPhysics.handPanEdge;
+    const signed = Math.max(0, 1 - (viewport.right - x) / edge) - Math.max(0, 1 - (x - viewport.left) / edge);
+    const canScroll = rect.width > viewport.width + 1 && (signed < 0 && rect.left < viewport.left - .5 ||
+      signed > 0 && rect.right > viewport.right + .5);
+    if (canScroll) {
+      pan.current = { id, x, y, speed: signed * cardPhysics.handPanSpeed, last: pan.current?.last ?? performance.now() };
+      if (!panFrame.current) panFrame.current = requestAnimationFrame(advancePan);
+    } else stopPan();
     let i = preview.current?.id === id ? Math.min(order.length - 1, preview.current.index) : order.indexOf(id);
     const handSlots = slots.slice(live.length, live.length + order.length);
     // Centers are the layout destinations before animation and hover avoidance.
@@ -235,6 +290,7 @@ function HandFan({ ref, scope, hand, external, online, unknownCount = 0, draggin
     clear, preview: previewAt,
     commit(id, x, y) {
       if (!previewAt(id, x, y) || !preview.current) return false;
+      stopPan();
       save(reorderAt(order, id, preview.current.index));
       preview.current = undefined;
       return true;
@@ -270,12 +326,17 @@ function HandFan({ ref, scope, hand, external, online, unknownCount = 0, draggin
       reduced.removeEventListener("change", reposition);
       window.removeEventListener("scroll", reposition, true);
       document.removeEventListener("visibilitychange", reposition);
+      stopPan();
       cancelAnimationFrame(frame.current);
       frame.current = 0;
     };
   }, []);
 
-  return <div className="hand-fan physical-arc" ref={root}
+  const mixed = live.length > 0 && live.length < count;
+  // Include the rotated outer edges and a usable minimum exposed strip for
+  // every duplicate, even if the physical fan must scroll within its row.
+  const style = { "--arc-intervals": Math.max(0, count - 1 + Number(mixed)) } as CSSProperties;
+  return <div className="hand-fan physical-arc" ref={root} style={style}
     onPointerMove={event => {
       if (draggingCardId || event.buttons || event.pointerType === "touch") return;
       const hit = (event.target as Element).closest<HTMLElement>("[data-arc-key]");
@@ -286,17 +347,14 @@ function HandFan({ ref, scope, hand, external, online, unknownCount = 0, draggin
       // exposed strip even if the mouse moves by a fraction of a pixel.
       // Dense rows also use these strips to track horizontal mouse travel.
       if (geometry) {
-        const { rect, midY, slots, keys, cardWidth, cardHeight } = geometry;
-        const dense = slots.length > 1 && slots[1].x - slots[0].x < cardWidth * .53;
+        const { slots, keys, cardWidth, firstHand } = geometry;
+        const intervals = slots.length - 1 + Number(firstHand !== undefined);
+        const dense = intervals > 0 && (slots.at(-1)!.x - slots[0].x) / intervals < cardWidth * .53;
         if (hovered.current || (key && dense)) {
           for (let i = slots.length - 1; i >= 0; --i) {
-            const { x, y, angle } = slots[i];
-            const dx = event.clientX - rect.left - x, dy = event.clientY - midY - y;
-            const c = Math.cos(angle), s = Math.sin(angle);
-            const slop = keys[i] === hovered.current ? 1 : 0;
-            if (Math.abs(dx * c + dy * s) > cardWidth / 2 + slop ||
-                Math.abs(-dx * s + dy * c) > cardHeight / 2 + slop) continue;
-            if (keys[i] === hovered.current || (dense && key)) key = keys[i];
+            if (!insideRestingFace(geometry, i, event.clientX, event.clientY, keys[i] === hovered.current ? 1 : 0)) continue;
+            const sameGroup = !hit || hit.dataset.arcGroup === (activeRows.get(keys[i])?.external ? "external" : "hand");
+            if (sameGroup && (keys[i] === hovered.current || (dense && key))) key = keys[i];
             break;
           }
         }

@@ -1,24 +1,27 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Hexproof contributors
 
-import { cardPhysics } from "./cardPhysics";
-
 export type ArcSlot = { x: number; y: number; angle: number };
 
-// Calculate all centers on a single circular arc, including the space between
-// groups. The origin for x is the fan's left edge, y is below its middle card.
-export function arcSlots(count: number, specials: number, width: number, cardWidth: number): ArcSlot[] {
+// Both groups use the same circle and the same stride. A mixed fan reserves
+// one ordinary position at the join, without creating a card for that position.
+export function arcSlots(count: number, specials: number, width: number, cardWidth: number, height: number): ArcSlot[] {
   if (!count) return [];
-  const usable = Math.max(0, width - cardWidth - Math.min(24, width * .05));
-  const groupGap = specials && specials < count ? Math.min(usable / Math.max(2, count), cardPhysics.groupGap) : 0;
-  const step = count <= 1 ? 0 : Math.min(cardWidth * .65, (usable - groupGap) / (count - 1));
-  const half = (step * (count - 1) + groupGap) / 2;
-  const maxAngle = Math.min(12, (count - 1) * 2, half / cardWidth * 6) * Math.PI / 180;
-  const radius = maxAngle ? half / Math.sin(maxAngle) : 1;
+  const mixed = specials > 0 && specials < count;
+  const intervals = count - 1 + Number(mixed);
+  const angleLimit = Math.min(12, intervals * 2) * Math.PI / 180;
+  const rotatedWidth = cardWidth * Math.cos(angleLimit) + height * Math.sin(angleLimit);
+  const usable = Math.max(0, width - rotatedWidth - 12);
+  const stride = intervals ? Math.min(cardWidth * .65, usable / intervals) : 0;
+  const half = intervals * stride / 2;
+  // Cap the sagitta so a long, horizontally scrollable hand remains in its row.
+  const angle = half ? Math.min(angleLimit, half / cardWidth * Math.PI / 30, 2 * Math.atan(15 / half)) : 0;
+  const radius = angle ? half / Math.sin(angle) : 1;
   return Array.from({ length: count }, (_, index) => {
-    const dx = index * step + (index >= specials ? groupGap : 0) - half;
-    const angle = Math.asin(dx / radius);
-    return { x: width / 2 + dx, y: radius * (1 - Math.cos(angle)), angle };
+    const slot = index + Number(mixed && index >= specials);
+    const dx = slot * stride - half;
+    const rotation = Math.asin(dx / radius);
+    return { x: width / 2 + dx, y: radius * (1 - Math.cos(rotation)), angle: rotation };
   });
 }
 

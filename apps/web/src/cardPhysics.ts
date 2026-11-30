@@ -5,7 +5,8 @@ export const cardPhysics = {
   mass: 1, stiffness: 320, damping: 28, step: 1 / 240, maxFrame: .05,
   mouseThreshold: 5, touchThreshold: 8, perspective: 680,
   dragScale: 1.09, maxTilt: 12, maxTwist: 5, speedToTilt: 8, velocityDecay: 60,
-  hoverLift: 26, hoverScale: 1.12, neighborShift: 11, groupGap: 14,
+  hoverLift: 26, hoverScale: 1.12, neighborShift: 11,
+  handPanEdge: 28, handPanSpeed: 540,
   entryStagger: 35, exitStagger: 30,
   returnDuration: 245, touchdownDuration: 140, revokedDuration: 300, zoneLegDuration: 325, zoneMaxDuration: 850,
 } as const;

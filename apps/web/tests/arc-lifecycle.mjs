@@ -2,6 +2,7 @@
 // SPDX-FileCopyrightText: 2026 Hexproof contributors
 
 import assert from "node:assert/strict";
+import { checkGroupGap } from "./arc-gap.mjs";
 
 // Feed successive recipient snapshots while actual pointer input is in flight.
 // Real rules, payment, and permission expiry are covered in live-physical-hand.
@@ -114,6 +115,7 @@ export async function checkArcLifecycle({ page, game, send, prompt, responses })
   assert.equal(responses.length, sent);
 
   // Revoke during a grab, then restore before the outgoing spring reaches the edge.
+  await page.waitForFunction(() => !document.querySelector(".physical-arc [data-returning]"));
   await startDrag(a.id);
   const field = await center(page.locator(".battlefield.home"));
   await page.mouse.move(field.x, field.y, { steps: 5 });
@@ -261,5 +263,6 @@ export async function checkArcLifecycle({ page, game, send, prompt, responses })
   send("rules.snapshot", { ...game, turn: game.turn + 1, cardMoves: moves });
   await frames(2);
   assert.deepEqual(await readHand(), reordered, "already processed moves never reset the hand");
+  await checkGroupGap({ page, rows: [a, b, c], hand: original, update, prompt, responses });
   await page.emulateMedia({ reducedMotion: "no-preference" });
 }

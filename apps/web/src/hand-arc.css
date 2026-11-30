@@ -1,19 +1,26 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 /* SPDX-FileCopyrightText: 2026 Hexproof contributors */
 
-.own-hand:has(.physical-arc) { overflow: clip; }
-.own-hand:has([data-revoked-in-grip]) { overflow: visible; z-index: 4; }
+.own-hand:has(.physical-arc) { overflow-x: auto; overflow-y: hidden; overscroll-behavior-x: contain; }
+.own-hand:has([data-revoked-in-grip]) { z-index: 4; }
 .own-hand .physical-arc {
   --arc-width: clamp(64px, min(8.9vw, 13.6dvh), 122px);
   --arc-height: calc(var(--arc-width) * 1.39);
   --arc-top: clamp(36px, 4.6dvh, 50px);
-  display: block; position: relative; isolation: isolate; width: 100%; min-width: 0;
+  display: block; position: relative; isolation: isolate; width: 100%;
+  min-width: max(100%, calc(var(--arc-width) * 1.3 + max(18px, var(--arc-width) * .25) * var(--arc-intervals) + 12px));
   height: calc(var(--arc-height) + var(--arc-top) + 30px);
-  margin: 0; padding: 0; touch-action: pan-y;
+  margin: 0; padding: var(--arc-top) 0 0; touch-action: pan-x pan-y;
 }
 .own-hand .physical-arc > [data-arc-key] {
-  position: absolute; top: var(--arc-top); left: calc(50% - var(--arc-width) / 2);
+  position: absolute; top: var(--arc-top); left: var(--arc-slot-left, calc(50% - var(--arc-width) / 2));
   width: var(--arc-width); height: var(--arc-height); pointer-events: none;
+}
+/* A returning or revoked face must be visible outside the scroller. Pin only
+   its own live slot to the same viewport coordinates; the hand keeps its
+   scrollLeft and width, and the real button remains the re-grab target. */
+.own-hand .physical-arc > :is([data-revoked-in-grip], [data-arc-key]:has([data-returning])) {
+  position: fixed; left: calc(var(--arc-origin-x) + var(--arc-slot-left)); top: var(--arc-origin-y);
 }
 .own-hand .physical-arc .card-slot {
   --card-width: var(--arc-width); --card-height: var(--arc-height);
@@ -25,4 +32,12 @@
 .own-hand .physical-arc [data-arc-moving] .table-card { will-change: transform; }
 .own-hand .physical-arc [inert] .table-card, .own-hand .physical-arc .card-slot[data-dragging] .table-card {
   pointer-events: none;
+}
+
+@media (max-width: 570px) {
+  .duel .table:has(.physical-arc) {
+    grid-template-areas:
+      "opponent top-hand" "opponent tools" "away away" "divide divide" "home home"
+      "owner actions" "bottom-hand bottom-hand";
+  }
 }

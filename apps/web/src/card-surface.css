@@ -103,6 +103,6 @@
   aspect-ratio: 63 / 88;
 }
 
-.duel .own-hand:has([data-returning]) { overflow: visible; z-index: 6; }
+.duel .own-hand:has([data-returning]) { z-index: 6; }
 .physical-arc > [data-arc-key]:has([data-returning]) { z-index: 1002 !important; }
 .duel .moving-card { transform-origin: 0 0; }
