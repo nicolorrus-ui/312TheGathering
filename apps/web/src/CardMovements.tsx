@@ -236,7 +236,7 @@ export class CardMovements extends Component<Props, unknown, Scene | null> {
   private syncReleases(table: Element, priorityReturned: boolean) {
     if (!hasCardReleases(table)) return;
     const game = this.props.game;
-    const visible = new Set(game.zones.flatMap((zone) => zone.cards.filter((card) => card.visible && !card.faceDown).map((card) => card.id)));
+    const visible = new Set(game.zones.flatMap((zone) => zone.cards.filter((card) => card.visible && card.identity?.name).map((card) => card.id)));
     const permitted = new Set((game.externalPlayables ?? []).map((grant) => grant.objectId));
     for (const id of permitted) visible.add(id);
     reconcileCardReleases(table, visible, permitted, !this.props.online || game.gameOver, priorityReturned);

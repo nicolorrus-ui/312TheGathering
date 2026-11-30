@@ -113,9 +113,14 @@ export function Board({ game, seat, prompt, locked, metadata, answer, back, tour
   const decision = !spectating && isCurrent && prompt?.pending ? prompt : undefined;
   const scope = JSON.stringify([game.roomId, game.gameId, seat, spectating]);
   const arc = useRef<HandArcControl>(null);
-  const available = !spectating && !game.gameOver
-    ? game.externalPlayables?.filter((entry) => entry.permissionSeat === seat) ?? noExternal : noExternal;
+  const available = useMemo(() => !spectating && !game.gameOver
+    ? game.externalPlayables?.filter((entry) => entry.permissionSeat === seat) ?? noExternal : noExternal,
+  [spectating, game.gameOver, game.externalPlayables, seat]);
   const hand = game.zones.find((entry) => entry.ownerSeat === seat && entry.zone === "hand");
+
+  const handFaces = useMemo(() => hand?.cards.filter(visibleFace) ?? [], [hand]);
+  const disclosedObjects = useMemo(() => new Set(game.zones.flatMap((zone) =>
+    zone.cards.filter(disclosed).map((card) => card.id))), [game.zones]);
 
   // A real card can leave and re-enter a hand within one published snapshot.
   // A grip on the old object must not carry over just because Forge reused its ID.
@@ -399,10 +404,10 @@ export function Board({ game, seat, prompt, locked, metadata, answer, back, tour
       </div>
       <section className="hand own-hand" data-motion-zone="hand" data-seat={seat} aria-label={spectating ? `${owner.name}'s hand` : "Your hand"}>
         {spectating ? showHand(hand, false) : <CardArcLayout ref={arc} scope={scope} snapshot={game}
-          online={online} hand={hand?.cards.filter(visibleFace) ?? []} external={available}
-          unknownCount={Math.max(0, (hand?.count ?? 0) - (hand?.cards.filter(visibleFace).length ?? 0))}
+          online={online} hand={handFaces} external={available}
+          unknownCount={Math.max(0, (hand?.count ?? 0) - handFaces.length)}
           draggingCardId={activeDrag?.cardId} movingObjectIds={movingObjectIds}
-          visibleObjectIds={new Set(game.zones.flatMap((zone) => zone.cards.filter(visibleFace).map((card) => card.id)))}
+          visibleObjectIds={disclosedObjects}
           renderCard={(card, external, exiting) => showCard(card, external?.zone ?? "hand", { inArc: true, external, exiting })} />}
       </section>
       <SpellStack objects={stack} targets={locked ? undefined : decision?.targets} targetIds={targetIds}
