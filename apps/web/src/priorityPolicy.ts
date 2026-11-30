@@ -102,3 +102,20 @@ export function ordinaryPass(prompt: Prompt, settings: PrioritySettings): string
   if (prompt.priorityActions === "none") return "Only pass available";
   if (settings.mode === "smart" && settings.ignoreMana && prompt.priorityActions === "manaOnly") return "Only mana abilities";
 }
+
+// This explains a retained window. Only ordinaryPass and the controller authorize responses.
+export function retainedPriorityReason(prompt: Prompt, settings: PrioritySettings, retainStack: boolean) {
+  if (settings.mode === "manual") return "Your priority · Manual mode";
+  if (retainStack) return "Your priority · Stack response";
+  if (prompt.priorityActions === "manaOnly") return "Your priority · Mana abilities";
+  if (prompt.priorityActions !== "other") return "Your priority · Actions unclassified";
+  const action = prompt.options.find(o => o.kind !== "pass" && !o.manaAbility);
+  switch (action?.kind) {
+    case "cast": return "Your priority · Forge offers a spell";
+    case "playLand": return "Your priority · Play a land";
+    case "activateAbility": return "Your priority · Activate an ability";
+    case "undoLand":
+    case "undoMana": return "Your priority · Undo available";
+    default: return "Your priority · Forge offers an action";
+  }
+}

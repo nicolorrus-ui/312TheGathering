@@ -177,7 +177,7 @@ export function Board({ game, seat, prompt, locked, rejectedAutomation = false, 
   const pass = decision?.options.find((option) => option.responseId === "$pass");
   const myTurn = game.activeSeat === seat;
   const priorityStops = usePriorityStops(game.roomId, online && !game.gameOver, sendPriority, !spectating);
-  const priorityControl = usePriorityController({ game, seat, decision: currentPrompt, online: online && !spectating, locked,
+  const priorityControl = usePriorityController({ game, seat, decision: currentPrompt, automaticDecision: !!autoChoice, online: online && !spectating, locked,
     busy: cardInMotion || !!decision && actionMenu?.promptId === decision.promptId, rejected: rejectedAutomation, ...priorityStops });
   const autoResponse = autoChoice ?? priorityControl.autoResponse;
   useEffect(() => {

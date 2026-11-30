@@ -169,20 +169,24 @@ async function verifyTable(peer) {
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
   const mine = page.getByRole("button", { name: "My turn · Upkeep stop", exact: true });
   const theirs = page.getByRole("button", { name: "Opponent's turn · Upkeep stop", exact: true });
-  assert.equal(await mine.getAttribute("aria-pressed"), "true");
-  assert.equal(await theirs.getAttribute("aria-pressed"), "true");
+  assert.equal(await mine.getAttribute("aria-pressed"), "false");
+  assert.equal(await theirs.getAttribute("aria-pressed"), "false");
   assert.equal(await page.getByRole("button", { name: "Opponent's turn · Draw stop", exact: true }).getAttribute("aria-pressed"), "false");
   assert.ok((await mine.boundingBox()).x < (await theirs.boundingBox()).x);
   await mine.click();
-  await until(() => peer.priorityPreferences && !peer.priorityPreferences.stops.includes("own:upkeep"), "left stop sent to Forge");
-  assert.equal(await theirs.getAttribute("aria-pressed"), "true");
+  await until(() => peer.priorityPreferences?.stops.includes("own:upkeep"), "left stop sent to Forge");
+  assert.equal(await theirs.getAttribute("aria-pressed"), "false");
   await mine.click();
+  // Keep this prompt available while toggling Hold so the match driver can answer it.
+  const currentStop = page.locator('.phase-stop[data-active="true"]');
+  await currentStop.click();
   const hold = page.getByRole("switch", { name: "Hold priority" });
   assert.equal(await hold.getAttribute("aria-checked"), "true");
   await hold.click();
   await until(() => peer.priorityPreferences?.hold === false, "hold disabled for Forge");
   await hold.click();
   await until(() => peer.priorityPreferences?.hold === true, "hold enabled for Forge");
+  await currentStop.click();
   if (verifyMobileImages || verifyImages) {
     const art = page.locator(".own-hand img.table-card-image").first();
     await verifyImage(art);
