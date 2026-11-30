@@ -37,6 +37,7 @@ final class NativeSession implements AutoCloseable {
     private final Map<Integer, Deque<JsonObject>> viewerNotices = new HashMap<>();
     private final Set<SynchronousAnswer<?>> answers = new HashSet<>();
     private final ThreadLocal<SpellAbility> decisionAbility = new ThreadLocal<>();
+    private NativePhaseClock phaseClock;
     private long serial;
     private Pending pending;
     private Throwable failure;
@@ -126,6 +127,7 @@ final class NativeSession implements AutoCloseable {
             rules.setAppliedVariants(EnumSet.of(type));
             match = new Match(rules, registered, "Hexproof native Forge");
             game = match.createGame();
+            phaseClock = new NativePhaseClock(game);
             knowledge = new NativeHandKnowledge(game);
             boolean recordReplay = !request.has("skipReplay") || !request.get("skipReplay").getAsBoolean();
             replay = new NativeReplay(game, id, recordReplay);
@@ -342,6 +344,7 @@ final class NativeSession implements AutoCloseable {
         String integrity = NativeIntegrity.capture(game, context);
         for (int viewer = -1; viewer < game.getRegisteredPlayers().size(); viewer++) {
             JsonObject snapshot = NativeSnapshot.capture(game, id, viewer, priority, knowledge);
+            phaseClock.project(snapshot);
             cardMoves.project(snapshot, viewer);
             if (viewer == -1) {
                 publicChoices.project(snapshot);

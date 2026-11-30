@@ -109,18 +109,23 @@ async function progress(player) {
         { name: player.prompt.choices[0].label, exact: true }).click());
     case "chooseCards": {
       assert.equal(player.game.step, "cleanup", "the fixture only uses hand-size discard");
-      const panel = player.page.locator(".decision");
-      const selectable = panel.locator(".choice-card:enabled").and(panel.getByRole("button", { pressed: false }));
-      const spells = selectable.and(panel.getByRole("button", { name: "Exploration", exact: true }));
-      for (let index = 0; index < player.prompt.minCardSelections; index++) {
-        await (await spells.count() ? spells : selectable).first().click();
-      }
-      return click(player, "Confirm");
+      const q = player.prompt;
+      const handCards = hand(player).locator('[data-choice-id][data-actionable="true"][aria-pressed="false"]');
+      const spells = handCards.and(hand(player).getByRole("button", { name: "Exploration", exact: true }));
+      await answer(player, async () => {
+        const dock = player.page.getByRole("group", { name: "Priority controls" });
+        await dock.getByRole("status", {name:"Battlefield choice"}).waitFor();
+        const confirm = dock.getByRole("button", {name:"Confirm", exact:true});
+        const explicit = await confirm.count() > 0;
+        for (let index = 0; index < q.minCardSelections; index++) await (await spells.count() ? spells : handCards).first().click();
+        if (explicit) await confirm.click();
+      });
+      return;
     }
     case "chooseAttackers":
       return click(player, "No Attack");
     case "chooseBlockers":
-      return click(player, "Confirm");
+      return answer(player, () => player.page.getByRole("button", { name: /^(No blocks|Confirm)$/ }).click());
     case "acknowledge":
     case "diceRolled":
       return click(player, "Continue");

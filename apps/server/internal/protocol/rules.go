@@ -44,6 +44,8 @@ type RulesCommanderState struct {
 // RulesCardState never includes Identity when Forge redacted the card for the
 // requested viewer.
 type RulesCardState struct {
+	Creature        *bool                 `json:"creature,omitempty"`
+	ManaSource      *bool                 `json:"manaSource,omitempty"`
 	Copy            bool                  `json:"copy,omitempty"`
 	ID              string                `json:"id"`
 	Visible         bool                  `json:"visible"`
@@ -143,10 +145,11 @@ type RulesStackTarget struct {
 // RulesPromptOption is a stable, opaque response choice. Forge action ids stay
 // behind the server boundary and are revalidated against the current prompt.
 type RulesPromptOption struct {
-	ResponseID string `json:"responseId"`
-	Kind       string `json:"kind"`
-	Label      string `json:"label"`
-	CardID     string `json:"cardId,omitempty"`
+	ManaAbility bool   `json:"manaAbility,omitempty"`
+	ResponseID  string `json:"responseId"`
+	Kind        string `json:"kind"`
+	Label       string `json:"label"`
+	CardID      string `json:"cardId,omitempty"`
 }
 
 // RulesPromptChoice is a countable scalar choice with a prompt-local opaque
@@ -164,17 +167,22 @@ type RulesPromptChoice struct {
 // RulesPromptCard is a private card identity projected only to the authenticated
 // player who owns the current selection or disclosure prompt.
 type RulesPromptCard struct {
-	ID              string `json:"id"`
-	Name            string `json:"name"`
-	SetCode         string `json:"setCode"`
-	CollectorNumber string `json:"collectorNumber"`
-	Token           bool   `json:"token,omitempty"`
-	Selected        bool   `json:"selected,omitempty"`
-	ReadOnly        bool   `json:"readOnly,omitempty"`
+	TypeLine        string    `json:"typeLine,omitempty"`
+	Colors          *[]string `json:"colors,omitempty"`
+	ManaValue       *int      `json:"manaValue,omitempty"`
+	ID              string    `json:"id"`
+	Name            string    `json:"name"`
+	SetCode         string    `json:"setCode"`
+	CollectorNumber string    `json:"collectorNumber"`
+	Token           bool      `json:"token,omitempty"`
+	Selected        bool      `json:"selected,omitempty"`
+	ReadOnly        bool      `json:"readOnly,omitempty"`
 }
 
 // RulesPromptOrderItem is one prompt-local sortable card or trigger.
 type RulesPromptOrderItem struct {
+	SourceID        string `json:"sourceId,omitempty"`
+	TriggerKey      string `json:"triggerKey,omitempty"`
 	ResponseID      string `json:"responseId"`
 	Name            string `json:"name"`
 	SetCode         string `json:"setCode,omitempty"`
@@ -287,6 +295,17 @@ type RulesPromptDamageAssignment struct {
 // families remain visible as a non-interactive soft error instead of exposing
 // raw backend JSON or making the Qt client guess its shape.
 type RulesPrompt struct {
+	OrderProfileContext  string                    `json:"orderProfileContext,omitempty"`
+	AfterOwnStackAction  bool                      `json:"afterOwnStackAction,omitempty"`
+	PriorityActions      string                    `json:"priorityActions,omitempty"`
+	ForcedResponse       *RulesForcedResponse      `json:"forcedResponse,omitempty"`
+	ForcedCastID         string                    `json:"forcedCastId,omitempty"`
+	OrderKind            string                    `json:"orderKind,omitempty"`
+	OrderControllerSeat  *int                      `json:"orderControllerSeat,omitempty"`
+	OrderContext         string                    `json:"orderContext,omitempty"`
+	OrderInterchangeable bool                      `json:"orderInterchangeable,omitempty"`
+	ActionSourceID       string                    `json:"actionSourceId,omitempty"`
+	UnorderedSelection   bool                      `json:"unorderedSelection,omitempty"`
 	LegalNames           []string                  `json:"legalNames,omitempty"`
 	SearchKind           string                    `json:"searchKind,omitempty"`
 	RoomID               string                    `json:"roomId"`
@@ -331,7 +350,16 @@ type RulesPrompt struct {
 	NumberMaximum        int                       `json:"maxNumber"`
 }
 
+// RulesForcedResponse contains the unique complete selection for this prompt.
+type RulesForcedResponse struct {
+	ResponseID string   `json:"responseId"`
+	CardIDs    []string `json:"cardIds,omitempty"`
+	TargetIDs  []string `json:"targetIds,omitempty"`
+	ChoiceIDs  []string `json:"choiceIds,omitempty"`
+}
+
 type RulesRespond struct {
+	GameID            string                        `json:"gameId,omitempty"`
 	PeerBinding       string                        `json:"peerBinding,omitempty"`
 	PromptID          int64                         `json:"promptId"`
 	ResponseID        string                        `json:"responseId"`
@@ -346,6 +374,11 @@ type RulesRespond struct {
 	DamageAssignments []RulesPromptDamageAssignment `json:"damageAssignments,omitempty"`
 	ChosenNumber      *int                          `json:"chosenNumber,omitempty"`
 	Name              string                        `json:"name,omitempty"`
+}
+
+// Older clients omit gameId and use the process-wide, non-repeating public prompt ID.
+func (r RulesRespond) MatchesGame(gameID string) bool {
+	return r.GameID == "" || r.GameID == gameID
 }
 
 type RulesResponded struct {
@@ -372,6 +405,10 @@ type RulesViewerNotice struct {
 // RulesGameSnapshot is a viewer-specific normalized projection. Raw Forge
 // payloads never cross the public protocol boundary.
 type RulesGameSnapshot struct {
+	Phase         string              `json:"phase,omitempty"`
+	StepID        int64               `json:"stepId,omitempty"`
+	PhaseID       int64               `json:"phaseId,omitempty"`
+	RawStep       string              `json:"rawStep,omitempty"`
 	RoomID        string              `json:"roomId"`
 	GameID        string              `json:"gameId"`
 	Turn          int                 `json:"turn"`

@@ -1,25 +1,25 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import type { RulesPriority, Snapshot } from "./protocol";
 
-const phases = [
-  ["untap", "Untap", "Untap"], ["upkeep", "Upkeep", "Upkeep"], ["draw", "Draw", "Draw"],
-  ["main1", "First main", "Main I"], ["combatBegin", "Beginning of combat", "Combat"],
-  ["combatDeclareAttackers", "Declare attackers", "Attack"], ["combatDeclareBlockers", "Declare blockers", "Block"],
-  ["combatFirstStrikeDamage", "First strike damage", "First strike"], ["combatDamage", "Combat damage", "Damage"],
-  ["combatEnd", "End of combat", "End combat"], ["main2", "Second main", "Main II"],
-  ["endOfTurn", "End step", "End"], ["cleanup", "Cleanup", "Cleanup"],
-] as const;
+import { defaultPrioritySettings, phases, stepOf, type PrioritySettings, type YieldTarget } from "./priorityPolicy";
+import "./priority-controls.css";
 
 const sides = [["own", "My turn", "Me"], ["other", "Opponent's turn", "Opp."]] as const;
 const stopKeys = phases.flatMap(([phase]) => sides.map(([side]) => `${side}:${phase}`));
-const defaultStops = stopKeys.filter((key) => !/:(untap|draw|cleanup)$/.test(key));
 const storageKey = "hexproof-club.priority.v1";
+const settingsKey = "312TheGathering.prioritySettings";
 
-// The hub publishes "end"; the phase rail and existing browser preferences use Forge's "endOfTurn".
-export function phaseControlStep(step: string) {
-  return step === "end" ? "endOfTurn" : step;
+function readSettings(): PrioritySettings {
+  const settings = { ...defaultPrioritySettings };
+  try {
+    const raw = JSON.parse(localStorage.getItem(settingsKey) ?? "{}");
+    if (["manual", "conservative", "smart"].includes(raw.mode)) settings.mode = raw.mode;
+    for (const key of ["ignoreMana", "afterOwn", "stopOnNewStack", "retainStackPriority"] as const)
+      if (typeof raw[key] === "boolean") settings[key] = raw[key];
+  } catch { /* Use defaults if storage is unavailable. */ }
+  return settings;
 }
 
 function readStops() {
@@ -29,12 +29,19 @@ function readStops() {
   } catch {
     // A browser can block storage. Use in-memory preferences in that case.
   }
-  return new Set(defaultStops);
+  return new Set<string>();
 }
 
 export function usePriorityStops(roomId: string, online: boolean, sendPriority: (preference: RulesPriority) => void,
-  enabled: boolean, temporaryEndStop?: string) {
+  enabled: boolean) {
   const [stops, setStops] = useState(readStops);
+  const [temporary, setTemporary] = useState(new Set<string>());
+  const [oneShot, setOneShot] = useState(false);
+  const [settings, setSettings] = useState(readSettings);
+  useEffect(() => {
+    if (enabled) try { localStorage.setItem(settingsKey, JSON.stringify(settings)); } catch { /* Storage can be disabled. */ }
+  }, [settings, enabled]);
+  useEffect(() => { if (!online) setTemporary(new Set()); }, [online]);
   const holdKey = `${storageKey}.hold:${roomId}`;
   const [hold, setHold] = useState(() => {
     try { return sessionStorage.getItem(holdKey) !== "false"; } catch { return true; }
@@ -51,12 +58,11 @@ export function usePriorityStops(roomId: string, online: boolean, sendPriority: 
   useEffect(() => {
     if (!enabled || !online) return;
     const published = new Set([...stops].map((key) => key.replace(/:endOfTurn$/, ":end")));
-    if (temporaryEndStop && !hold) published.add(temporaryEndStop);
-    sendPriority({ roomId, hold, stops: [...published] });
-  }, [enabled, roomId, online, hold, stops, temporaryEndStop, sendPriority]);
+    sendPriority({ roomId, hold, stops: [...published], fullControl: true });
+  }, [enabled, roomId, online, hold, stops, sendPriority]);
 
   function toggleStop(key: string) {
-    setStops((old) => {
+    (oneShot ? setTemporary : setStops)((old) => {
       const next = new Set(old);
       if (next.has(key)) next.delete(key);
       else next.add(key);
@@ -64,15 +70,18 @@ export function usePriorityStops(roomId: string, online: boolean, sendPriority: 
     });
   }
 
-  return { stops, hold, toggleStop, setHold };
+  const consume = useCallback((key: string) => {
+    setTemporary(old => { const next = new Set(old); next.delete(key); return next; });
+  }, []);
+  return { stops, hold, toggleStop, setHold, temporary, consume, oneShot, setOneShot, settings, setSettings };
 }
 
-export function PhaseControls({ game, turnLabel, myTurn, online, stops, hold, toggleStop, setHold, spectatorNames }: {
-  game: Snapshot; turnLabel: string; myTurn: boolean; online: boolean; stops: ReadonlySet<string>; hold: boolean;
-  toggleStop: (key: string) => void; setHold: (enabled: boolean) => void;
-  spectatorNames?: [string, string];
+type RailSettings = ReturnType<typeof usePriorityStops>;
+export function PhaseControls({ game, turnLabel, myTurn, online, stops, hold, toggleStop, setHold,
+  temporary, oneShot, setOneShot, settings, setSettings, spectatorNames }: RailSettings & {
+  game: Snapshot; turnLabel: string; myTurn: boolean; online: boolean; spectatorNames?: [string, string];
 }) {
-  const step = phaseControlStep(game.step);
+  const step = stepOf(game);
   return <aside className="phase-rail" aria-label="Turn phases">
     <header className="turn-widget"><strong>Turn {game.turn || "—"}</strong><small>{turnLabel}</small></header>
     <div className="phase-sides" aria-hidden="true">{sides.map(([side, , short], index) =>
@@ -84,7 +93,8 @@ export function PhaseControls({ game, turnLabel, myTurn, online, stops, hold, to
         const name = spectatorNames ? `${spectatorNames[index]} · ${label}` : `${description} · ${label} stop`;
         return <button key={side} type="button" className="phase-stop" aria-label={name} title={name}
           data-side={side} data-active={!game.gameOver && step === id && (side === "own") === myTurn}
-          aria-pressed={spectatorNames ? undefined : stops.has(key)} disabled={Boolean(spectatorNames)}
+          data-once={temporary.has(key) || undefined} aria-description={temporary.has(key) ? "Stop once" : undefined}
+          aria-pressed={spectatorNames ? undefined : stops.has(key) || temporary.has(key)} disabled={Boolean(spectatorNames)}
           onClick={() => toggleStop(key)} />;
       })}
       <span className="phase-label">{short}</span>
@@ -92,5 +102,48 @@ export function PhaseControls({ game, turnLabel, myTurn, online, stops, hold, to
     <button type="button" role="switch" aria-checked={!spectatorNames && hold} className="priority-hold"
       aria-keyshortcuts="Control" title="Toggle hold priority (Ctrl)" disabled={Boolean(spectatorNames) || !online || game.gameOver}
       onClick={() => setHold(!hold)}>Hold priority</button>
+    {!spectatorNames && !hold && <small className="priority-mode">{settings.mode === "manual" ? "Manual priority" : settings.mode === "smart" ? "Smart auto-pass" : "Conservative auto-pass"}</small>}
+    {!spectatorNames && <details className="priority-settings"><summary>Priority settings</summary><section>
+      <label>Auto-pass mode<select value={settings.mode} onChange={event => setSettings({ ...settings, mode: event.target.value as PrioritySettings["mode"] })}>
+        <option value="manual">Manual</option><option value="conservative">Conservative</option><option value="smart">Smart</option>
+      </select></label>
+      <small>Manual retains every ordinary priority. Conservative passes when passing is the only action. Smart can also pass with only mana abilities. The after-casting preference applies to both automatic modes.</small>
+      {([["ignoreMana", "Pass with only mana abilities"], ["afterOwn", "Pass once after casting or activating"],
+        ["stopOnNewStack", "Stop yielding for new stack objects"], ["retainStackPriority", "Keep priority to respond to stack objects"]] as const)
+        .map(([key, label]) => <label key={key}><input type="checkbox" checked={settings[key]}
+          onChange={event => setSettings({ ...settings, [key]: event.target.checked })} />{label}</label>)}
+      <label>Phase rail clicks set<select value={oneShot ? "once" : "permanent"} onChange={event => setOneShot(event.target.value === "once")}>
+        <option value="permanent">Permanent stops</option><option value="once">One-time stops</option>
+      </select></label>
+    </section></details>}
   </aside>;
+}
+
+
+export function YieldMenu({ game, seat, disabled, begin }: {
+  game: Snapshot; seat: number; disabled: boolean; begin: (target: YieldTarget) => void;
+}) {
+  const [side, setSide] = useState<"own" | "other">("other");
+  const [step, setStep] = useState<string>("upkeep");
+  const current = stepOf(game);
+  const untilEnd = current === "endOfTurn" || current === "cleanup";
+  return <details className="auto-pass"><summary>Auto-pass</summary><div className="choices">
+    {([["step", "Until next step", "S"], ["phase", "Until next phase", "P"], ["turn", "Until end of turn", "T"]] as const)
+      .map(([kind, label, key]) => <button key={kind} type="button" disabled={disabled} aria-keyshortcuts={key}
+        title={label + " (" + key + ")"} onClick={() => begin({ kind })}>{label}</button>)}
+    <button type="button" aria-keyshortcuts="E" title="Until end step (E)" disabled={disabled || untilEnd}
+      onClick={() => begin({ kind: "target", side: game.activeSeat === seat ? "own" : "other", step: "endOfTurn", thisTurnOnly: true })}>Until end step</button>
+    <label>Target turn<select value={side} onChange={event => setSide(event.target.value as typeof side)}>
+      <option value="own">My turn</option><option value="other">Opponent’s turn</option>
+    </select></label>
+    <label>Target step<select value={step} onChange={event => setStep(event.target.value)}>
+      <option value="main">Next main phase</option>
+      {phases.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+    </select></label>
+    <button type="button" disabled={disabled} onClick={() => begin({ kind: "target", side, step })}>Until selected step</button>
+    {game.stack.map((object, index) => <button key={object.id} type="button" disabled={disabled}
+      onClick={() => begin({ kind: "stack", id: object.id })}>Yield until {object.identity?.name || object.text} resolves
+      <small>{index === 0 ? "Top of stack" : "Stack position " + (index + 1)} · {game.players.find(p => p.seat === object.controllerSeat)?.name}</small>
+    </button>)}
+  </div></details>;
 }

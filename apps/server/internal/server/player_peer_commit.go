@@ -136,7 +136,7 @@ func (h *Handler) commitPlayerPeer(r *room.Room, link *forgehost.Link, commit fo
 		return
 	}
 	game, ok := h.forgeGame(r.ID)
-	if !ok || game.client != binding.runtime || game.gameID != binding.gameID {
+	if !ok || game.client != binding.runtime || game.gameID != binding.gameID || !commit.Request.MatchesGame(game.gameID) {
 		return
 	}
 	seat, err := h.hub.RulesActorSeat(r, connection)

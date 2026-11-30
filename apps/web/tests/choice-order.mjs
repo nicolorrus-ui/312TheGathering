@@ -68,7 +68,7 @@ async function checkChoices(viewport, touch) {
       await action.waitFor();
       const [[received]] = await Promise.all([once(events, "answer", { signal: AbortSignal.timeout(6000) }),
         action.press("Enter")]);
-      assert.deepEqual(received, { promptId, ...response });
+      assert.deepEqual(received, { gameId, promptId, ...response });
     } catch (error) {
       throw new Error(`Could not submit ${label} at ${viewport.width}px, ${await panel.locator("header h2").innerText()}`, { cause: error });
     }
@@ -144,6 +144,39 @@ async function checkChoices(viewport, touch) {
   await button("Lightning Bolt").press("Enter");
   await submit("Continue", { responseId: "$submit", choiceIds: ["choice:0"] });
 
+  const catalog = [
+    { ...cards[0], typeLine: "Basic Land — Island", colors: [], manaValue: 0 },
+    { ...cards[1], typeLine: "Sorcery", colors: ["U"], manaValue: 1 },
+    { ...cards[2], typeLine: "Creature — Bear", colors: ["G"], manaValue: 2 },
+    { ...cards[3], typeLine: "Instant", colors: ["U"], manaValue: 1 },
+  ];
+  await show("chooseCards", {cards: catalog, minCardSelections: 0, maxCardSelections: 2});
+  await panel.getByLabel("Filter color").selectOption("U");
+  await panel.getByLabel("Filter card type").fill("sorcery");
+  await panel.getByLabel("Filter mana value").selectOption("1");
+  await panel.getByLabel("Filter cards", {exact: true}).fill("pon");
+  assert.deepEqual(await names(), ["Ponder"]);
+  await button("Ponder").press("Enter");
+  await button("Enlarge picker").click();
+  await button("Minimize").click(); await button("Expand").click();
+  assert.equal(await panel.getByLabel("Filter card type").inputValue(),"sorcery");
+  assert.equal(await button("Ponder").getAttribute("aria-pressed"),"true");
+  assert.equal(await button("Standard size").getAttribute("aria-pressed"),"true");
+  await panel.getByLabel("Filter color").selectOption("G");
+  await panel.getByText("No matching cards.").waitFor();
+  await confirm({cardIds: [cards[1].id]});
+
+  await show("chooseNumber", {minNumber: -2, maxNumber: 7});
+  const number = panel.getByRole("spinbutton",{name:"Number"});
+  await button("Maximum Number").click();
+  await number.press("ArrowDown");
+  await button("Minimize").click(); await button("Expand").click();
+  assert.equal(await number.inputValue(),"6");
+  await number.press("Home"); await button("Increase Number").click();
+  assert.equal(await number.inputValue(),"-1");
+  const [[numberReply]] = await Promise.all([once(events,"answer",{signal:AbortSignal.timeout(6000)}),number.press("Enter")]);
+  assert.deepEqual(numberReply, {gameId,promptId,responseId:"$submit",chosenNumber:-1});
+
   const reprint = { ...cards[1], id: "other-ponder", setCode: "ALT", collectorNumber: "201" };
   await show("chooseCards", { cards: [cards[1], reprint], minCardSelections: 1, maxCardSelections: 1 });
   const otherPrinting = button("Ponder").filter({ has: page.locator('img[src*="set=alt"][src*="number=201"]') });
@@ -206,7 +239,7 @@ async function checkChoices(viewport, touch) {
       { label: "Defender", kind: "defender", responseId: "damage:1", lethalDamage: -1 },
     ] });
   const defender = panel.locator(".damage-row").filter({ has: page.getByRole("spinbutton", { name: "Damage to Defender" }) });
-  assert.equal((await defender.innerText()).trim(), "Defender");
+  assert.ok((await defender.innerText()).startsWith("Defender"));
   assert.equal(await defender.getByRole("img").count(), 0);
   await panel.getByRole("spinbutton", { name: "Damage to Grizzly Bears" }).fill("2");
   assert.ok(await button("Confirm").isDisabled());
@@ -314,9 +347,37 @@ async function checkChoices(viewport, touch) {
   const destinations = panel.getByRole("combobox");
   assert.deepEqual(await destinations.evaluateAll((items) => items.map((item) => item.getAttribute("aria-label"))),
     cards.map((card) => "Destination for " + card.name));
+  const topPile = panel.getByRole("list", {name:"Cards in libraryTop"}), bottomPile = panel.getByRole("list", {name:"Cards in libraryBottom"});
+  // Drag a card to an empty destination, including touch input, then inspect and
+  // change the within-pile order with the keyboard before confirmation.
+  const initial = topPile.getByRole("button", {name:"Island",exact:true});
+  await initial.scrollIntoViewIfNeeded(); await bottomPile.scrollIntoViewIfNeeded();
+  const sourceRect = await initial.boundingBox(), destRect = await bottomPile.boundingBox();
+  const px = sourceRect.x + sourceRect.width / 2, py = sourceRect.y + sourceRect.height / 2;
+  const dx = destRect.x + destRect.width / 2, dy = destRect.y + destRect.height / 2;
+  if (touch) {
+    const cdp = await page.context().newCDPSession(page);
+    const point = (x,y) => [{x,y,id:1}];
+    await cdp.send("Input.dispatchTouchEvent", {type:"touchStart", touchPoints:point(px,py)});
+    for (let i=1;i<=5;i++) await cdp.send("Input.dispatchTouchEvent", {type:"touchMove", touchPoints:point(px+(dx-px)*i/5,py+(dy-py)*i/5)});
+    await cdp.send("Input.dispatchTouchEvent", {type:"touchEnd", touchPoints:[]});
+    await cdp.detach();
+  } else {
+    await page.mouse.move(px,py); await page.mouse.down(); await page.mouse.move(dx,dy,{steps:5}); await page.mouse.up();
+  }
+  await bottomPile.getByRole("button",{name:"Island",exact:true}).waitFor();
   await panel.getByRole("combobox", { name: "Destination for Opt" }).selectOption("libraryBottom");
-  await confirm({ scryPiles: [{ destination: "libraryTop", cardIds: cards.slice(0, 3).map((card) => card.id) },
-    { destination: "libraryBottom", cardIds: [cards[3].id] }] });
+  await bottomPile.getByRole("button", {name:"Opt",exact:true}).press("ArrowLeft");
+  await button("Minimize").click(); await button("Expand").click();
+  await confirm({ scryPiles: [{ destination: "libraryTop", cardIds: [cards[1].id,cards[2].id] },
+    { destination: "libraryBottom", cardIds: [cards[3].id,cards[0].id] }] });
+
+  await show("chooseDamageAssignmentOrder", {damageTargets: [
+    {kind:"attacker",name:"Ponder",label:"Ponder",responseId:"damage:1"},
+    {kind:"attacker",name:"Opt",label:"Opt",responseId:"damage:2"},
+  ]});
+  await panel.getByRole("list", {name:"Effect or card order"}).getByRole("button", {name:"Opt", exact:true}).press("Home");
+  await confirm({damageOrderIds:["damage:2","damage:1"]});
   assert.deepEqual(errors, []);
   await page.close();
   console.log(`Verified card choices, missing art, controls, targeting and ordering at ${viewport.width}px`);

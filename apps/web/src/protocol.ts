@@ -12,7 +12,7 @@ export type Card = {
   id: string; visible: boolean; identity?: Identity; ownerSeat: number; controllerSeat: number;
   copy?: boolean; summoningSick?: boolean; tapped?: boolean; faceDown?: boolean; attacking?: boolean; blocking?: string[];
   power?: string; toughness?: string; damage?: number; counters?: Counter[];
-  typeLine?: string; oracle?: string; land?: boolean;
+  typeLine?: string; oracle?: string; land?: boolean; creature?: boolean; manaSource?: boolean; attachedTo?: string;
   annotations?: { kind: string; value: string }[];
 };
 export type Counter = { name: string; value: number };
@@ -28,31 +28,36 @@ export type PendingCast = { id: string; controllerSeat: number; from: MoveEndpoi
 export type StackObject = { id: string; copy?: boolean; castId?: string; sourceId?: string; identity: Identity; text: string; controllerSeat: number };
 export type Snapshot = {
   roomId: string; gameId: string; turn: number; step: string; activeSeat: number; prioritySeat: number;
+  rawStep?: string; stepId?: number; phaseId?: number; phase?: string;
   players: Player[]; zones: Zone[]; stack: StackObject[]; gameOver: boolean; winnerSeat?: number;
   promptFollows?: boolean; cardMoves?: CardMove[]; pendingCast?: PendingCast;
   externalPlayables?: ExternalPlayable[]; transientStack?: StackObject[];
   viewerNotices?: { id: number; turn: number; text: string }[];
 };
-export type Option = { responseId: string; kind: string; label: string; cardId?: string };
+export type Option = { responseId: string; kind: string; label: string; cardId?: string; manaAbility?: boolean };
 export type Target = Option & Partial<Identity> & { objectId?: string; seat?: number; selected?: boolean };
 export type Choice = { responseId: string; label: string; weight: number; canRepeat: boolean; manaSymbols?: string[]; card?: Identity; actionLabel?: string };
-export type PromptCard = Identity & { id: string; selected?: boolean; readOnly?: boolean };
+export type PromptCard = Identity & { id: string; selected?: boolean; readOnly?: boolean; typeLine?: string; colors?: string[]; manaValue?: number };
 export type Prompt = {
+  afterOwnStackAction?: boolean; priorityActions?: "none" | "manaOnly" | "other" | "unknown";
+  forcedResponse?: Response; forcedCastId?: string;
+  orderKind?: "triggers" | "zone" | "replacement" | "generic";
+  orderControllerSeat?: number; orderContext?: string; orderProfileContext?: string; orderInterchangeable?: boolean;
   replacementOrder?: boolean;
   revealChoice?: boolean;
   roomId: string; gameId: string; pending: boolean; promptId: number; kind: string; supported: boolean;
   legalNames?: string[]; searchKind?: "name" | "type";
-  manaSourceId?: string; includesOtherZones?: boolean;
+  actionSourceId?: string; unorderedSelection?: boolean; manaSourceId?: string; includesOtherZones?: boolean;
   title: string; detail: string; options: Option[]; contextText: string; contextCards: PromptCard[]; contextTargets?: Target[];
   targets: Target[]; choices: Choice[]; cards: PromptCard[]; cancellable: boolean;
   minSelections: number; maxSelections: number; minCardSelections: number; maxCardSelections: number;
   minChoiceTotal: number; maxChoiceTotal: number; minNumber: number; maxNumber: number;
-  scryDestinations: string[]; orderItems: (Identity & { responseId: string; oracle?: string; abilityText?: string })[];
+  scryDestinations: string[]; orderItems: (Identity & { responseId: string; oracle?: string; abilityText?: string; sourceId?: string; triggerKey?: string })[];
   combatSources: (Identity & { responseId: string; objectId: string; validTargetIds: string[]; label: string; maxAssignments?: number })[];
-  combatTargets: (Target & { maxAssignments?: number })[]; damageSource?: Partial<Identity> & { label: string; objectId?: string }; damageTargets: (Target & { lethalDamage: number })[];
+  combatTargets: (Target & { maxAssignments?: number; minAssignments?: number; mustReceiveIfAble?: boolean })[]; damageSource?: Partial<Identity> & { label: string; objectId?: string }; damageTargets: (Target & { lethalDamage: number })[];
   totalDamage: number; damageAssignmentMode?: string;
 };
-export type RulesPriority = { roomId: string; hold: boolean; stops: string[] };
+export type RulesPriority = { roomId: string; fullControl?: boolean; hold: boolean; stops: string[] };
 
 export type Response = {
   memorize?: boolean;
@@ -111,7 +116,7 @@ export type GameMetadata = {
   log: { id: number; kind: string; text: string }[];
 };
 export type Welcome = { resumeToken: string; resumed?: boolean; roomId?: string; role?: string; seat?: number; forgeRulesAvailable: boolean };
-export type Envelope = { type: string; id?: string; payload: unknown };
+export type Envelope = { seq?: number; type: string; id?: string; payload: unknown };
 export type RulesCrashReport = {
   schemaVersion: number; reportId: string; revision: number; occurredAt: string; collectionState: string;
   fingerprint: string; failure: { code: string; stage: string };

@@ -395,6 +395,12 @@ battlefield, leaving Lion in the graveyard. Malformed candidate/count responses
 still fail validation without consuming the prompt. This is a constructed
 targeting/resolution regression, not a full cast, match or native Qt test.
 
+`NativeDuelPolicyRegressionTest` uses Forge phase-entry events to check step
+and phase occurrence IDs across first strike, normal damage, an additional
+combat, repeated main phases and consecutive turns for one player. It also
+drives the human color picker with one candidate and checks that only the
+mandatory selection carries a complete-response proof.
+
 `NativePriorityRegressionTest` drives actual `InputPassPriority` with empty,
 mana-only, land-play, payable/unpayable burn, mixed permanent abilities,
 exile-casting, and optional-payment boards. Automatic-pass metadata uses the

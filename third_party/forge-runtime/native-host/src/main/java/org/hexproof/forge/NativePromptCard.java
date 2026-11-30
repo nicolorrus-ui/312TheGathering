@@ -5,6 +5,7 @@ package org.hexproof.forge;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
+import forge.card.MagicColor;
 import forge.game.card.Card;
 import forge.game.card.CardView;
 import forge.game.card.CardFaceView;
@@ -55,6 +56,15 @@ final class NativePromptCard {
             result.add("identity", object("name", "Face-down card"));
         } else {
             result.add("identity", card == null ? object("name", view.getName()) : NativeSnapshot.identity(card));
+            if (card != null && !card.isFaceDown()) {
+                var state = view.getCurrentState();
+                result.addProperty("typeLine", state.getType().toString());
+                result.addProperty("manaValue", card.getCMC());
+                JsonArray colors = new JsonArray();
+                for (byte color : MagicColor.WUBRG)
+                    if (card.getColor().hasAnyColor(color)) colors.add(MagicColor.toShortString(color));
+                result.add("colors", colors);
+            }
         }
         return result;
     }

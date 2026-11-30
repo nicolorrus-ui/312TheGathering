@@ -79,9 +79,12 @@ function scene(table: HTMLElement, game: Snapshot, focus: Set<string>, pending?:
       const img = element.querySelector("img");
       if (!id) continue;
       let center = point(rect, true);
-      const clip = element.closest(".hand, .stack")?.getBoundingClientRect();
+      const clip = element.closest(".hand, .stack, .field-row")?.getBoundingClientRect();
       if (clip && !element.hasAttribute("data-landing") && !element.hasAttribute("data-returning")) {
-        const x = Math.max(clip.left, Math.min(center.x, clip.right)), y = Math.max(clip.top, Math.min(center.y, clip.bottom));
+        const battlefield = element.closest(".battlefield")?.getBoundingClientRect();
+        const x = Math.max(clip.left, Math.min(center.x, clip.right));
+        let y = Math.max(clip.top, Math.min(center.y, clip.bottom));
+        if (battlefield) y = Math.max(battlefield.top, Math.min(y, battlefield.bottom));
         center = (x === center.x && y === center.y) ? releasedPoint(element) : { ...center, x, y };
       } else {
         center = releasedPoint(element);

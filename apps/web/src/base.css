@@ -101,9 +101,9 @@ label { display: grid; gap: .35rem; color: var(--muted); font-size: .875rem; }
   position: relative; display: grid; min-width: 0;
   grid-template:
     "opponent top-hand tools" auto
-    "away away away" minmax(120px, 1fr)
+    "away away away" minmax(var(--away-field-min, 120px), var(--away-field-share, 1fr))
     "divide divide divide" auto
-    "home home home" minmax(120px, 1fr)
+    "home home home" minmax(var(--home-field-min, 120px), var(--home-field-share, 1fr))
     "owner bottom-hand actions" auto
     / clamp(132px, 15vw, 196px) minmax(0, 1fr) var(--dock-width);
   border: 1px solid var(--line); border-radius: 16px;

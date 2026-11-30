@@ -224,7 +224,7 @@ func (h *Handler) handleModelAnswer(roomID string, sess *Session, answer protoco
 		h.refreshModelDecision(r)
 		return
 	}
-	if answer.Response.PeerBinding != "" || answer.Response.PromptID != request.publicPromptID {
+	if !answer.Response.MatchesGame(game.gameID) || answer.Response.PeerBinding != "" || answer.Response.PromptID != request.publicPromptID {
 		h.rejectModelAnswer(roomID, sess, request)
 		return
 	}

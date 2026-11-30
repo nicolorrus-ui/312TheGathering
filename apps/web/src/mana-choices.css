@@ -33,3 +33,16 @@
 @media (prefers-reduced-motion: no-preference) {
   .mana-choice-menu { animation: detail-appear 130ms ease-out; }
 }
+.duel .ability-menu {
+  display: grid;
+  width: max-content;
+  max-width: min(26rem, calc(100vw - 12px));
+  max-height: calc(100dvh - 12px);
+  overflow-y: auto;
+  padding: .4rem;
+  border-radius: var(--radius-md);
+}
+.ability-menu strong { padding: .2rem .45rem; font-size: .83rem; }
+.ability-menu button { justify-content: start; gap: .5rem; border-radius: .45rem; text-align: left; }
+.ability-menu .mana-ability-label { max-width: none; overflow-wrap: anywhere; }
+.ability-menu kbd { font: inherit; font-size: .75rem; color: var(--muted); }

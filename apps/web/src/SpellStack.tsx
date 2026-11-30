@@ -7,10 +7,10 @@ import type { StackObject, Target } from "./protocol";
 
 export type StackEntry = StackObject & { pending?: boolean; renderKey?: string };
 
-type Props = { objects: StackEntry[]; targets?: Target[]; targetIds: string[]; hoverCard: CardHover;
+type Props = { objects: StackEntry[]; targets?: Target[]; targetIds: string[]; max: number; hoverCard: CardHover;
   toggleTarget: (id: string) => void; inspect: (id: string) => void };
 
-export function SpellStack({ objects, targets, targetIds, hoverCard, toggleTarget, inspect }: Props) {
+export function SpellStack({ objects, targets, targetIds, max, hoverCard, toggleTarget, inspect }: Props) {
   const pile = useRef<HTMLElement>(null);
   const topId = objects[0]?.renderKey ?? objects[0]?.id;
   const active = objects.length > 0;
@@ -46,7 +46,9 @@ export function SpellStack({ objects, targets, targetIds, hoverCard, toggleTarge
         event.currentTarget.scrollTo({ left: first ? 0 : -event.currentTarget.scrollWidth });
       }}>
       {objects.map((object, depth) => {
-        const target = !object.pending && targets?.find((choice) => choice.objectId === object.id && !choice.selected);
+        const target = !object.pending && targets?.find((choice) => choice.kind === "spell" && choice.objectId === object.id);
+        const selected = Boolean(target && (target.selected || targetIds.includes(target.responseId)));
+        const canSelect = target && !target.selected && (selected || max === 1 || targetIds.length < max);
         const face = object.identity?.name ? imageIdentity(object.identity, object.copy) : undefined;
         const label = face?.name || object.text;
         // Forge sends the next object to resolve first. Keep this order for keyboard navigation,
@@ -55,12 +57,12 @@ export function SpellStack({ objects, targets, targetIds, hoverCard, toggleTarge
           data-pending={object.pending || undefined}
           style={{ "--stack-depth": depth, zIndex: objects.length - depth } as CSSProperties}
           title={object.text} aria-label={label} aria-description={[object.copy && "Copy", object.text !== label && object.text].filter(Boolean).join(". ") || undefined}
-          aria-pressed={target ? targetIds.includes(target.responseId) : undefined} data-actionable={Boolean(target)}
+          aria-pressed={target ? selected : undefined} data-actionable={Boolean(canSelect)}
           onMouseEnter={(event) => hoverCard(face, event.currentTarget)} onMouseLeave={() => hoverCard()}
           onFocus={(event) => { if (event.currentTarget.matches(":focus-visible")) hoverCard(face, event.currentTarget); }}
           onBlur={() => hoverCard()}
           onContextMenu={(event) => { event.preventDefault(); inspect(object.id); }}
-          onClick={() => target ? toggleTarget(target.responseId) : inspect(object.id)}>
+          onClick={() => canSelect ? toggleTarget(target.responseId) : inspect(object.id)}>
           {face ? <><span className="stack-card-label">{label}</span>
             <CardImage identity={face} className="stack-card-image" decorative compact eager /></>
             : <span className="stack-card-back card-back" aria-hidden="true" />}

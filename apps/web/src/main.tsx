@@ -1,14 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, type CSSProperties } from "react";
 import { createRoot } from "react-dom/client";
 import { Board } from "./Board";
 import { CardImages } from "./CardImages";
 import { CubeEvent, isClubCube } from "./CubeEvent";
 import { CubeLobby } from "./CubeLobby";
+import { CardFilters, emptyCardFilter, matchingCard } from "./CardChoiceGrid";
+import { manaValue, useDeckCardIndex } from "./DeckSection";
 import { DecisionCard } from "./DecisionCard";
 import { DeckBuilder } from "./DeckBuilder";
-import { deckStorage, readDecks } from "./decks";
+import { deckStorage, normalizeCardName, printingKey, readDecks } from "./decks";
 import { formatLabel, formats, type Deck, type DeckFormat, type GameMetadata, type RulesCrashReport, type RulesPriority } from "./protocol";
 import { useSession } from "./session";
 import { Tournaments } from "./Tournaments";
@@ -178,6 +180,14 @@ function RoomPanel({ session, decks }: { session: Session; decks: Deck[] }) {
 
 function Sideboard({ metadata, session }: { metadata: GameMetadata; session: Session }) {
   const board = metadata.sideboard!;
+  const [filters, setFilters] = useState(emptyCardFilter);
+  const [cardSize, setCardSize] = useState(86);
+  const index = useDeckCardIndex();
+  const display = (card: Deck["mainboard"][number]) => {
+    const name = normalizeCardName(card.name);
+    const info = index[name] ?? index[name.split(" // ")[0]];
+    return { ...card, typeLine: info?.[2], colors: info?.[3], manaValue: info ? manaValue(info[0]) : undefined };
+  };
   const seat = session.seat!;
   const ready = board.seats.find((entry) => entry.seat === seat)?.ready;
   return <section className="panel sideboard">
@@ -187,15 +197,18 @@ function Sideboard({ metadata, session }: { metadata: GameMetadata; session: Ses
         <button aria-pressed={board.chosenStartingSeat === seat} onClick={() => session.send("sideboard.choose_starting_player", { startingSeat: seat })}>Play first</button>
         <button aria-pressed={board.chosenStartingSeat === 1 - seat} onClick={() => session.send("sideboard.choose_starting_player", { startingSeat: 1 - seat })}>Draw first</button>
       </div>}
-      <div className="form-row">
+      <CardFilters cards={[...(board.mainboard ?? []), ...(board.sideboard ?? [])].map(display)} filters={filters} change={setFilters} />
+      <label className="sideboard-zoom">Card size<input type="range" min="65" max="160" value={cardSize}
+        onChange={event => setCardSize(Number(event.target.value))} /></label>
+      <div className="form-row" style={{ "--side-card-width": cardSize + "px" } as CSSProperties}>
         {(["mainboard", "sideboard"] as const).map((zone) => <section key={zone}>
-          <h3>{zone === "mainboard" ? "Main deck" : "Sideboard"}</h3>
-          <ul className="deck-list">{(board[zone] ?? []).map((card, index) => <li key={index} data-art-focus><div className="sideboard-card">
-            <DecisionCard card={card} className="sideboard-card-image" />
-            <strong aria-label={`${card.count} copies`}>×{card.count}</strong></div>
+          <h3>{zone === "mainboard" ? "Main deck" : "Sideboard"} · {(board[zone] ?? []).reduce((total, card) => total + card.count, 0)}</h3>
+          <ul className="deck-list">{(board[zone] ?? []).filter(card => matchingCard(display(card), filters)).map((card) => <li key={printingKey(card)} data-art-focus>
             <button type="button" disabled={ready} aria-label={`Move one ${card.name} to ${zone === "mainboard" ? "sideboard" : "mainboard"}`}
               onClick={() => session.send("sideboard.move", { name: card.name, setCode: card.setCode, collectorNumber: card.collectorNumber,
-                fromZone: zone, toZone: zone === "mainboard" ? "sideboard" : "mainboard" })}>Move one</button>
+                fromZone: zone, toZone: zone === "mainboard" ? "sideboard" : "mainboard" })}><span className="sideboard-card">
+            <DecisionCard card={card} className="sideboard-card-image" />
+            <strong aria-label={`${card.count} copies`}>×{card.count}</strong></span></button>
           </li>)}</ul>
         </section>)}
       </div>
@@ -260,7 +273,7 @@ function PlayerApp() {
     </main> : session.resuming && !session.room ? <main className="shell"><p role="status">Reconnecting to your duel…</p></main>
       : sideboard && session.metadata ? <main className="shell"><Sideboard metadata={session.metadata} session={session} /></main>
       : matchSection && session.game && session.seat !== undefined ? <Board key={session.game.gameId} game={session.game}
-        seat={session.seat} prompt={session.prompt} locked={!online || awaitingDecision}
+        seat={session.seat} prompt={session.prompt} rejectedAutomation={Boolean(session.prompt && session.rejectedPrompt === session.prompt.promptId)} locked={!online || awaitingDecision}
         metadata={session.metadata} answer={session.answer} online={online} sendPriority={sendPriority}
         tournamentTable={tournamentTable}
         back={() => session.send(tournamentTable ? "room.leave" : "game.return_to_room")} />

@@ -1,0 +1,56 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+import assert from "node:assert/strict";
+import { DecisionChannel } from "../src/decisionChannel.ts";
+
+const channel = new DecisionChannel();
+const game = { roomId: "R", gameId: "A", promptFollows: true, gameOver: false };
+const choice = { roomId: "R", gameId: "A", promptId: 8, supported: true, pending: true };
+const sent = [];
+const answer = (prompt, automatic) => channel.answer(prompt, { responseId: "$pass" }, automatic,
+  payload => String(sent.push(payload)));
+assert(channel.snapshot(game, 12));
+assert(!channel.publish(choice, 11));
+assert(channel.publish(choice, 12));
+assert(answer(choice, true));
+assert(!answer(choice, false));
+assert(!channel.reject("unrelated"));
+assert(channel.reject("1"));
+assert(!answer(choice, true));
+assert(channel.publish({ ...choice, pending: false }, 12));
+assert(!channel.publish(choice));
+assert(!channel.snapshot(game));
+assert(channel.publish(choice, 12));
+assert(!answer(choice, true));
+assert(channel.snapshot(game, 13));
+assert(!answer(choice, false));
+assert(!channel.snapshot(game, 12));
+assert(!channel.publish(choice, 12));
+const republished = { ...choice };
+assert(channel.publish(republished, 13));
+assert(!answer(republished, true));
+assert(!answer(choice, false));
+assert(answer(republished, false));
+assert.deepEqual(sent, Array(2).fill({ gameId: "A", promptId: 8, responseId: "$pass" }));
+assert(channel.publish({ ...choice, pending: false }, 13));
+assert(!answer(republished, true));
+assert(channel.snapshot({ ...game, gameId: "B" }, 1));
+assert(!channel.publish(choice, 1));
+assert(!channel.snapshot(game, 14));
+const next = { ...choice, gameId: "B", promptId: 9 };
+assert(channel.publish(next, 1));
+assert(answer(next, false));
+channel.disconnect();
+assert(!answer(next, true));
+assert(channel.snapshot({ ...game, gameId: "B" }, 1));
+assert(channel.publish(next, 1));
+assert(!answer(next, true));
+assert(answer(next, false));
+channel.close();
+assert(!answer(next, false));
+assert(!channel.publish(next));
+assert(channel.snapshot(game, 1));
+assert(channel.publish(choice, 1));
+assert(channel.snapshot({ ...game, gameOver: true }, 2));
+assert(!answer(choice, false));
+console.log("PASS publication pairing, game ownership, stale callbacks, manual/auto exclusion, rejection and reconnect");

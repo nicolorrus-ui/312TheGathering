@@ -6,6 +6,10 @@
       "name": "ReplayRulesSnapshot",
       "goType": "RulesGameSnapshot",
       "fields": [
+        {"name": "rawStep", "type": "string", "required": false},
+        {"name": "phase", "type": "string", "required": false},
+        {"name": "stepId", "type": "integer", "required": false, "goType": "int64"},
+        {"name": "phaseId", "type": "integer", "required": false, "goType": "int64"},
         {
           "name": "roomId",
           "type": "string",

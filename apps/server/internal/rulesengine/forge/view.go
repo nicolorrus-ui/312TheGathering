@@ -15,6 +15,9 @@ import (
 // that Hexproof currently projects. Unknown upstream fields are deliberately
 // ignored so harness additions do not change the public wire contract.
 type GameView struct {
+	Phase            string             `json:"phase,omitempty"`
+	StepID           int64              `json:"stepId,omitempty"`
+	PhaseID          int64              `json:"phaseId,omitempty"`
 	ViewerNotices    []ViewerNoticeView `json:"viewerNotices,omitempty"`
 	PublicChoices    []PublicChoiceView `json:"publicChoices,omitempty"`
 	GameID           string             `json:"gameId"`
@@ -100,6 +103,8 @@ type CardIdentityView struct {
 }
 
 type CardView struct {
+	Creature        *bool                `json:"creature,omitempty"`
+	ManaSource      *bool                `json:"manaSource,omitempty"`
 	Copy            bool                 `json:"copy,omitempty"`
 	Visibility      string               `json:"visibility"`
 	ID              string               `json:"id"`

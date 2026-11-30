@@ -1,0 +1,19 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+.duel .decision.floating { resize: both; overflow: hidden; max-width: calc(100vw - 1.35rem); max-height: calc(100dvh - 1.35rem); min-width: min(18rem, 90vw); }
+.duel .decision.collapsed { width: min(300px, calc(100vw - 1.35rem)) !important; height: auto !important; }
+.decision-filters { display: flex; flex-wrap: wrap; gap: .4rem; margin-bottom: .6rem; }
+.decision-filters :is(input,select) { flex: 1 1 6rem; width: 0; min-width: min(5rem, 100%); }
+.number-stepper { display: inline-flex; align-items: center; flex-wrap: wrap; gap: .3rem; }
+.number-stepper input { width: 6rem; min-width: 3rem; text-align: center; }
+.selection-count { display: block; margin-block: .4rem; font-size: .85rem; color: var(--muted); }
+.decision-selection-box { position: fixed; z-index: 12; pointer-events: none; border: 1px solid var(--amber); background: color-mix(in srgb, var(--amber) 14%, transparent); }
+.duel .zone-button[data-actionable="true"] { border-color: var(--amber); }
+.duel .table-card[data-attack-state="blocking"] { outline: 2px solid var(--amber); }
+@media (max-width: 600px) { .damage-row { flex-wrap: wrap; } }
+
+.duel .decision .decision-size { margin-inline-start: auto; }
+.duel .decision.floating[data-large] { width: min(66rem, calc(100vw - 1.35rem)); height: min(84dvh, 52rem); }
+.duel .decision[data-large] .choice-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 8rem), 1fr)); }
+.duel .decision[data-large] .choice-card-image { width: min(100%, 8rem); }
+
+.zone-choice-actions { display: flex; flex-wrap: wrap; gap: .4rem; align-items: center; justify-content: end; position: sticky; bottom: 0; background: var(--surface); padding-block: .4rem; }

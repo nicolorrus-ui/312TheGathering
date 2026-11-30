@@ -6,6 +6,7 @@
     "pending": true,
     "promptId": 8,
     "kind": "chooseAction",
+    "priorityActions": "manaOnly",
     "supported": true,
     "title": "Choose an action",
     "detail": "You have priority.",
@@ -14,6 +15,7 @@
         "responseId": "action:0",
         "kind": "activateAbility",
         "label": "Mountain — Add {R}.",
+        "manaAbility": true,
         "cardId": "land-1"
       },
       {

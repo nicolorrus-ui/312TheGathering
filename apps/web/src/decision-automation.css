@@ -1,0 +1,21 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+.decision-settings[open] { z-index: 8; }
+.decision-settings .log-content { display: grid; gap: .65rem; width: min(21rem, calc(100vw - 2rem)); max-height: 58dvh; }
+.decision-settings label { display: flex; gap: .5rem; align-items: start; color: var(--text); }
+.decision-settings label:has(select) { display: grid; }
+.decision-settings input[type="checkbox"] { width: auto; margin: .1rem 0; }
+.decision-settings p, .decision-settings ul, .decision-settings ol { margin: 0; }
+.decision-settings select, .remember-order select { min-width: 0; max-width: 100%; }
+.decision-settings ul { list-style: none; padding: 0; }
+.decision-settings li { overflow-wrap: anywhere; }
+.decision-settings li > button { margin-top: .35rem; }
+.remember-order { display: flex; align-items: center; gap: .5rem; flex-wrap: wrap; }
+
+@media (max-width: 570px) {
+  .decision-settings .log-content {
+    position: fixed;
+    inset-inline: 0;
+    top: 7rem;
+    margin-inline: auto;
+  }
+}

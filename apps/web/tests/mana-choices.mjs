@@ -56,7 +56,7 @@ try {
     async function answer(button, expected) {
       const [reply] = await Promise.all([once(events, "response", { signal: AbortSignal.timeout(6000) }),
         touch ? button.tap() : button.click()]);
-      assert.deepEqual(reply[0], { promptId, ...expected });
+      assert.deepEqual(reply[0], { gameId, promptId, ...expected });
     }
     await page.route("**/card-art?**", (route) => route.abort());
     await page.routeWebSocket("**/ws", (route) => {
@@ -134,6 +134,19 @@ try {
     menu = await checkMenu(page, viewport, await gate.boundingBox(), pairs, title);
     assert.equal(await menu.getByRole("button").count(), 5, "colorless, three pairs and optional Cancel");
     await answer(menu.getByRole("button", { name: pairs[2].label }), { responseId: "$submit", choiceIds: [pairs[2].responseId] });
+
+    const abilities = [{ responseId: "choice:0", label: "{1}, {T}: Draw a card.", weight: 1 },
+      { responseId: "choice:1", label: "{2}, {T}: Untap target creature.", weight: 1 }];
+    prompt({ title: "Activated ability", manaSourceId: undefined, actionSourceId: filter.id, choices: abilities, minChoiceTotal: 0 });
+    const abilityMenu = page.getByRole("group", {name: "Activated ability"});
+    const first = abilityMenu.getByRole("button", {name: abilities[0].label, exact:true});
+    await first.waitFor();
+    await first.press("ArrowDown");
+    assert.equal(await page.locator(":focus").getAttribute("aria-label"), abilities[1].label);
+    const bounds = await abilityMenu.boundingBox();
+    assert.ok(bounds.x >= 0 && bounds.y >= 0 && bounds.x + bounds.width <= viewport.width && bounds.y + bounds.height <= viewport.height);
+    const [[keyReply]] = await Promise.all([once(events, "response", {signal:AbortSignal.timeout(6000)}), page.keyboard.press("2")]);
+    assert.deepEqual(keyReply, {gameId, promptId, responseId:"$submit", choiceIds:["choice:1"]});
 
     prompt({ manaSourceId: undefined, title: "Choose a permanent", choices: [
       { responseId: "choice:9", label: "Forest", weight: 1, canRepeat: false }] });

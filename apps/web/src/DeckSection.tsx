@@ -6,12 +6,12 @@ import { useCardHover } from "./CardImages";
 import { cardNameKey, normalizeCardName, printingKey } from "./decks";
 import type { DeckCard } from "./protocol";
 
-type CardIndex = Record<string, [cost: string, frame: string]>;
+type CardIndex = Record<string, [cost: string, frame: string, typeLine?: string, colors?: string[]]>;
 const sum = (cards: DeckCard[]) => cards.reduce((count, card) => count + card.count, 0);
 
-function manaValue(cost: string) {
+export function manaValue(cost: string) {
   return cost.split(" ").reduce((total, symbol) => {
-    if (!symbol || symbol === "//" || symbol === "X") return total;
+    if (!symbol || symbol === "//" || /^[XYZ]$/.test(symbol)) return total;
     return total + (Number.parseInt(symbol, 10) || (symbol === "0" ? 0 : 1));
   }, 0);
 }

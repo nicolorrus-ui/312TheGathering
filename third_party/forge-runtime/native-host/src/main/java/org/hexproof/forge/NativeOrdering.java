@@ -128,6 +128,8 @@ final class NativeOrdering {
         List<?> candidates = List.copyOf(selected);
         if (candidates.size() < 2) return candidates;
         JsonObject input = input("reorder", title);
+        input.addProperty("orderKind", owner.getController() instanceof NativeDecisionController c
+                && c.choosingZoneOrder() ? "zone" : "generic");
         JsonArray items = new JsonArray();
         Map<String, Object> allowed = new LinkedHashMap<>();
         NativePromptCard presentation = new NativePromptCard(session, owner);

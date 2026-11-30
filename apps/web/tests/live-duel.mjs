@@ -303,12 +303,17 @@ async function act(peer, opponent) {
       const cards = prompt.kind === "chooseCards";
       const minimum = cards ? prompt.minCardSelections : prompt.minSelections;
       const maximum = cards ? prompt.maxCardSelections : prompt.maxSelections;
-      const eligible = page.locator('.battlefield .table-card[data-actionable="true"]');
-      if (maximum === 1 && await eligible.count()) await eligible.first().click();
-      else {
-        for (let i = 0; i < minimum; i++) await eligible.nth(i).click();
-        await dock.getByRole("button", { name: /^(Confirm|Skip)$/ }).click();
+      const eligible = page.locator('[data-choice-id][data-actionable="true"]:not([aria-pressed="true"])');
+      const face = page.getByRole("button", { name: `Target ${opponent.name}` });
+      const confirm = dock.getByRole("button", { name: /^(Confirm|Skip)$/ });
+      const manualConfirm = await confirm.count() > 0;
+      if (!cards && await face.isEnabled() && maximum > 0) {
+        await face.click();
+        stats.targetedFace++;
+      } else {
+        for (let i = 0; i < minimum; i++) await eligible.first().click();
       }
+      if (manualConfirm) await confirm.click();
       return;
     }
   }
@@ -354,6 +359,10 @@ async function act(peer, opponent) {
     }
     case "chooseFromSelection":
     case "chooseColor":
+      if (prompt.manaSourceId || prompt.actionSourceId) {
+        await clickFirst(page.locator(".mana-choice-menu button:enabled"));
+        break;
+      }
       await clickFirst(panel.locator(".choices button"));
       await panel.getByRole("button", { name: prompt.revealChoice ? "Continue" : "Confirm", exact: true }).click({ timeout: 4500 });
       break;
@@ -422,7 +431,7 @@ async function act(peer, opponent) {
       await page.getByRole("group", { name: "Priority controls" }).getByRole("button", { name: "No Attack", exact: true }).click({ timeout: 4500 });
       break;
     case "chooseBlockers":
-      await panel.getByRole("button", { name: "Confirm", exact: true }).click({ timeout: 4500 });
+      await page.getByRole("button", { name: /^(No blocks|Confirm)$/ }).click({ timeout: 4500 });
       break;
     case "acknowledge":
     case "diceRolled":
@@ -503,7 +512,7 @@ try {
           assert.match((await row.innerText()).trim(), /^×\d+$/, "only the number of copies should accompany sideboard art");
         }
         if (player === host && sideboardMoves === 0) {
-          await panel.locator("section").filter({ has: player.page.getByRole("heading", { name: "Sideboard", exact: true }) })
+          await panel.locator("section").filter({ has: player.page.getByRole("heading", { name: /^Sideboard ·/ }) })
             .getByRole("button", { name: "Move one Mountain to mainboard", exact: true }).click();
           await until(() => [...host.messages].reverse().find((frame) => frame.type === "game.snapshot")?.payload
             .sideboard?.sideboard?.reduce((sum, card) => sum + card.count, 0) === 1, "private moved sideboard card");

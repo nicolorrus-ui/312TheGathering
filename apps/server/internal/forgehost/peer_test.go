@@ -50,7 +50,7 @@ func TestPeerFallbackAndDuplicatesMutateExactlyOnce(t *testing.T) {
 }
 
 func TestPeerRejectsWrongLeaseAndUnconfirmedNextDecision(t *testing.T) {
-	for _, mode := range []string{"binding", "payloadBinding", "prompt", "seat", "revision", "expired", "engine"} {
+	for _, mode := range []string{"binding", "payloadBinding", "prompt", "game", "seat", "revision", "expired", "engine"} {
 		t.Run(mode, func(t *testing.T) {
 			e, binding, action := peerExecutor(t)
 			switch mode {
@@ -60,6 +60,8 @@ func TestPeerRejectsWrongLeaseAndUnconfirmedNextDecision(t *testing.T) {
 				action.Request.PeerBinding = NewID()
 			case "prompt":
 				action.Request.PromptID++
+			case "game":
+				action.Request.GameID = "earlier-game"
 			case "seat":
 				binding.PlayerIndex = 1
 			case "revision":

@@ -7,18 +7,39 @@ import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { chromium } from "playwright-core";
 import { importDeck } from "./deck-import.mjs";
+import { checkXAndAbility } from "./live-x-and-ability.mjs";
+import { checkApnap } from "./live-apnap.mjs";
+import { checkManaPriority, checkSelectedStackYield } from "./live-stack-yield.mjs";
+import { checkBattlefieldLayout, checkChangingBattlefield } from "./live-battlefield-layout.mjs";
+import { checkExtraTurn, checkSkippedDraw, checkDoubleStrike } from "./live-turn-boundaries.mjs";
 import { checkStackPriority, checkAutoResolution } from "./live-stack-priority.mjs";
+import { checkDurations, checkExtraCombat, checkForcedSacrifice, checkStackInterruption, checkTriggerMemory, checkUniqueChoices } from "./live-duel-efficiency.mjs";
 
 const url = process.env.CLUB_TEST_URL ?? "http://127.0.0.1:57320";
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM ?? "/usr/bin/chromium",
   args: ["--no-sandbox", "--disable-dev-shm-usage"] });
 const cases = {
+  apnap: "3 Mox Pearl\n3 Soul Warden\n2 Topplegeist",
+  xAndAbility: "1 Stonecoil Serpent\n1 Ratchet Bomb\n2 Mox Pearl\n2 Mox Ruby\n1 Island",
+  extraTurn: "4 Mox Sapphire\n3 Time Walk\n3 Island",
+  skippedDraw: "5 Mox Jet\n2 Necropotence\n3 Swamp",
+  doubleStrike: "4 Mox Pearl\n3 Fencing Ace\n3 Plains",
+  extraCombat: "4 Mox Ruby\n1 Relentless Assault\n2 Mountain",
+  forcedSacrifice: "3 Mox Jet\n1 Fleshbag Marauder\n1 Swamp\n1 Plains\n1 Mountain",
+  triggerMemory: "2 Mox Pearl\n1 Soul Warden\n1 Ajani's Welcome\n2 Memnite\n1 Island",
+  uniqueChoices: "2 Mox Ruby\n1 Memnite\n1 Mountain\n2 Brute Force\n1 Coordinated Assault",
+  durations: "6 Mountain\n6 Lightning Bolt",
+  manaPriority: "60 Plains",
+  selectedStackYield: "60 Pact of the Titan",
+  stackInterruption: "60 Pact of the Titan",
   prepared: "45 Mox Sapphire\n15 Emeritus of Ideation // Ancestral Recall",
   reprepare: "32 Mox Sapphire\n9 Emeritus of Ideation // Ancestral Recall\n12 Tome Scour\n7 Unsummon",
   flashback: "37 Mox Ruby\n23 Faithless Looting",
   exile: "26 Mox Ruby\n18 Mountain\n16 Act on Impulse",
   scavenge: "30 Slitherhead\n30 Memnite",
-  stackPriority: "20 Khalni Garden\n24 Mishra's Bauble\n16 Pact of the Titan",
+  changingBattlefield: "1 Mishra's Factory\n1 Mox Pearl\n1 Mox Jet\n1 Mox Emerald\n1 Mox Sapphire\n1 Sleeper Agent\n1 Chatterstorm",
+  battlefieldLayout: "2 Plains\n2 Mox Pearl\n2 Memnite\n2 Bone Saw",
+  stackPriority: "1 Khalni Garden\n2 Mishra's Bauble\n2 Pact of the Titan\n2 Island",
   stackAuto: "60 Khalni Garden",
 };
 const only = process.argv.slice(2);
@@ -47,7 +68,7 @@ async function peerPage(contexts, name) {
   contexts.push(context);
   const page = await context.newPage();
   page.setDefaultTimeout(8000);
-  const peer = { page, name, seat: -1, handled: new Set(), responses: [], errors: [], projections: [] };
+  const peer = { page, name, seat: -1, handled: new Set(), responses: [], errors: [], projections: [], choiceHistory: [], priorityHistory: [] };
   page.on("pageerror", (error) => peer.errors.push(error.message));
   page.on("websocket", (ws) => {
     ws.on("framesent", ({ payload }) => {
@@ -56,12 +77,20 @@ async function peerPage(contexts, name) {
     });
     ws.on("framereceived", ({ payload }) => {
       const frame = JSON.parse(payload);
+      if (frame.type === "error") peer.errors.push(frame.payload.code + " " + frame.payload.message);
       if (frame.type === "rules.snapshot") {
         peer.game = frame.payload;
         peer.projections.push((peer.game.externalPlayables ?? []).map((row) => row.permissionSeat));
         peer.seat = peer.game.players.find((p) => p.name === name)?.seat ?? -1;
       }
-      if (frame.type === "rules.prompt") peer.prompt = frame.payload;
+      if (frame.type === "rules.prompt") {
+        peer.prompt = frame.payload;
+        if (peer.prompt.kind === "chooseAction") peer.priorityHistory.push({
+          id: peer.prompt.promptId, actions: peer.prompt.priorityActions, afterOwn: peer.prompt.afterOwnStackAction,
+          topId: peer.game?.stack[0]?.id,
+        });
+        if (["chooseBoardTargets", "reorder"].includes(peer.prompt.kind)) peer.choiceHistory.push(peer.prompt);
+      }
       if (frame.type === "session.welcome") peer.welcome = frame.payload;
     });
   });
@@ -230,10 +259,25 @@ async function gameCase(mode) {
   const contexts = [];
   try {
     const { seats, watch } = await start(contexts, cases[mode]);
-    if (mode === "stackPriority")
-      return await checkStackPriority({ seats, watch, until, button, zone, active, hand, field });
-    if (mode === "stackAuto")
-      return await checkAutoResolution({ seats, watch, until, button, zone, active, hand });
+    const check = {
+      apnap: checkApnap,
+      xAndAbility: checkXAndAbility, extraTurn: checkExtraTurn, skippedDraw: checkSkippedDraw, doubleStrike: checkDoubleStrike,
+      durations: checkDurations, extraCombat: checkExtraCombat, forcedSacrifice: checkForcedSacrifice,
+      uniqueChoices: checkUniqueChoices, triggerMemory: checkTriggerMemory,
+      selectedStackYield: checkSelectedStackYield, manaPriority: checkManaPriority, stackInterruption: checkStackInterruption,
+      changingBattlefield: checkChangingBattlefield, battlefieldLayout: checkBattlefieldLayout, stackPriority: checkStackPriority, stackAuto: checkAutoResolution,
+    }[mode];
+    if (check) {
+      await check({ seats, watch, until, button, zone, active, hand, field });
+      assert.deepEqual([...seats, watch].flatMap(p => p.errors), [], "browser and server errors");
+      assert.deepEqual(watch.responses, [], "the spectator cannot answer a decision");
+      for (const p of seats) {
+        const ids = p.responses.map(r => JSON.stringify([r.gameId, r.promptId]));
+        assert.equal(new Set(ids).size, ids.length, p.name + " must submit each decision at most once");
+      }
+      console.log("PASS", mode, "browser and wire checks", seats.map(p => p.responses.length), "responses, no duplicate or rejected submissions");
+      return;
+    }
     let actor, originalCast = 0, spent, selectedTarget = false, beforeRecall = 0;
     let rearmed, bounced = false, exileAtAttack;
     const preparation = mode === "prepared" || mode === "reprepare";
@@ -287,6 +331,10 @@ async function gameCase(mode) {
       if (mode === "prepared" && !arranged && q.kind === "chooseAction" && myMain) {
         await verifyOrder(seats.find((s) => s !== peer));
         arranged = true;
+      }
+      if (q.forcedResponse && !q.cancellable) {
+        await until(() => peer.responses.some(r => r.promptId === q.promptId), "automatic mandatory choice");
+        continue;
       }
       if (q.kind === "chooseAction") {
         const play = async (name) => {
@@ -375,18 +423,26 @@ async function gameCase(mode) {
         } else if (preparation) {
           if (mode === "prepared") assert(spent);
           await button(peer, "Target " + peer.name).click();
-          await peer.page.locator(".decision").getByRole("button", { name: "Confirm", exact: true }).click();
           selectedTarget = true;
         } else await active(peer, field(peer), "Memnite").click();
+        if (q.targets.filter(t => !t.selected).length > 1 || q.minSelections !== 1 || q.maxSelections !== 1)
+          await button(peer, "Confirm").click();
       } else if (q.kind === "chooseCards") {
-        const panel = peer.page.locator(".decision");
         const prefer = mode === "flashback" ? "Faithless Looting" : mode === "scavenge" ? "Slitherhead" : "";
-        for (let i = 0; i < q.minCardSelections; i++) {
-          const choices = panel.locator('.choice-card:enabled[aria-pressed="false"]');
-          const preferred = choices.and(peer.page.getByRole("button", { name: prefer, exact: true })).first();
-          if (prefer && await preferred.count()) await preferred.click(); else await choices.first().click();
+        const picker = peer.page.locator(".decision");
+        const physical = peer.page.locator('[data-choice-id]:not([aria-pressed="true"])');
+        if (!await picker.isVisible() && !await physical.count()) {
+          const origin = peer.game.zones.find(z => z.cards.some(c => q.cards.some(candidate => c.id === candidate.id)));
+          assert(origin, "the physical card's zone is known");
+          await peer.page.locator(`.zone-button[data-motion-zone="${origin.zone}"][data-seat="${origin.ownerSeat}"]`).click();
         }
-        await panel.getByRole("button", { name: /^(Confirm|Continue)$/ }).click();
+        for (let i = 0; i < q.minCardSelections; i++) {
+          const choices = physical.or(picker.locator('.choice-card:enabled[aria-pressed="false"]'));
+          const preferred = choices.and(peer.page.getByRole("button", { name: prefer, exact: true })).first();
+          await (prefer && await preferred.count() ? preferred : choices.first()).click();
+        }
+        if (q.cards.length !== 1 || q.minCardSelections !== 1 || q.maxCardSelections !== 1 || await picker.isVisible())
+          await peer.page.getByRole("button", { name: /^(Confirm|Continue)$/ }).and(peer.page.locator(":visible:enabled")).last().click();
       } else if (q.kind === "chooseFromSelection") {
         const panel = peer.page.locator(".decision");
         await panel.locator(".choices button:enabled").first().click();
@@ -399,7 +455,7 @@ async function gameCase(mode) {
           await button(peer, "Confirm").click();
         } else await button(peer, "No Attack").click();
       }
-      else if (q.kind === "chooseBlockers") await button(peer, "Confirm").click();
+      else if (q.kind === "chooseBlockers") await peer.page.getByRole("button", { name: /^(No blocks|Confirm)$/ }).click();
       else if (["revealCards", "acknowledge", "diceRolled"].includes(q.kind)) await button(peer, "Continue").click();
       else throw Error("Unexpected Forge decision " + q.kind + " " + q.title);
     }

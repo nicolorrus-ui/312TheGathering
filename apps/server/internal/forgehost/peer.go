@@ -90,7 +90,7 @@ func (e *Executor) ExecutePeer(ctx context.Context, action PeerAction) (*PeerCom
 	runtime, engineID := e.runtime, e.engineID
 	e.stateMu.Unlock()
 	if binding == nil || time.Now().After(e.peerExpires) || binding.BindingID != action.BindingID ||
-		binding.EngineID != engineID || binding.Revision != e.revision || binding.PublicPromptID != action.Request.PromptID ||
+		!action.Request.MatchesGame(binding.GameID) || binding.EngineID != engineID || binding.Revision != e.revision || binding.PublicPromptID != action.Request.PromptID ||
 		runtime == nil || !runtime.Healthy() || (e.peerPending != nil && !e.peerPending.confirmed) {
 		return nil, denied
 	}

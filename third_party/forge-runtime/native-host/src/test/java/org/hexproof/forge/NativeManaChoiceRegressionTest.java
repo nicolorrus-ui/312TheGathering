@@ -137,7 +137,8 @@ public final class NativeManaChoiceRegressionTest {
             require(kind.equals("chooseFromSelection"), "Unexpected mana input: " + input);
             menus.incrementAndGet();
             if (scenario.equals("other")) {
-                require(!input.has("manaSourceId"), "Nonmana menu was anchored");
+                require(!input.has("manaSourceId") && input.has("actionSourceId") &&
+                        input.get("actionSourceId").getAsString().equals(NativeSnapshot.cardId(land)), "Wrong nonmana source: " + input);
                 return select(-1);
             }
             require(input.get("manaSourceId").getAsString().equals(NativeSnapshot.cardId(second != null && menus.get() == 2 ? second : land)), "Wrong source anchor: " + input);

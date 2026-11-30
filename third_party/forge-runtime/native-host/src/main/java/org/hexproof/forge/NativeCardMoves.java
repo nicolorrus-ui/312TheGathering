@@ -177,6 +177,11 @@ final class NativeCardMoves {
         }
     }
 
+    synchronized String pendingId(Card card) {
+        var cast = entering.get(card.getId());
+        return cast == null ? null : cast.id();
+    }
+
     synchronized void project(JsonObject snapshot, int viewer) {
         Set<Location> visible = new HashSet<>();
         for (var value : snapshot.getAsJsonArray("zones")) {

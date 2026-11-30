@@ -1,21 +1,25 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ButtonHTMLAttributes } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent, type ButtonHTMLAttributes } from "react";
 import { cancelCardRelease, dismissOpenDetails, dismissPanel } from "./boardMotion";
 import { cardArtURL, CardImage, useCardHover, type CardHover } from "./CardImages";
 import { CardArcLayout, type HandArcControl } from "./CardArcLayout";
 import { CardSurface, surfaceIdentity } from "./CardSurface";
+import { DecisionAutomationSettings, useDecisionAutomation } from "./DecisionAutomationSettings";
 import { BroadcastOracle } from "./BroadcastOracle";
 import { CardMovements } from "./CardMovements";
-import { battlefieldChoice, BattlefieldActions } from "./BattlefieldChoice";
+import { BattlefieldRows, BattlefieldSettings, useBattlefieldLayout } from "./BattlefieldLayout";
+import { battlefieldChoice, BattlefieldActions, rangeIds, useBattlefieldBox } from "./BattlefieldChoice";
+import { CardFilters, matchingCard, emptyCardFilter, type CardFilter } from "./CardChoiceGrid";
 import { SpellStack, type StackEntry } from "./SpellStack";
-import { DecisionCard } from "./DecisionCard";
-import { isManaChoice, ManaChoiceMenu, type ManaAnchor } from "./ManaChoiceMenu";
-import { ConfirmationActions, Decision, DecisionPanel, Options, simpleConfirmation } from "./Decisions";
+import { useBlockDeclaration } from "./useBlockDeclaration";
+import { isManaChoice, ManaChoiceMenu, ActionMenu, type ManaAnchor } from "./ManaChoiceMenu";
+import { ConfirmationActions, Decision, Options, simpleConfirmation } from "./Decisions";
 import { useAttackDeclaration, type AttackControl } from "./useAttackDeclaration";
 import { useCardDrag, type DragCard } from "./useCardDrag";
 import { useDuelShortcuts } from "./useDuelShortcuts";
-import { phaseControlStep, PhaseControls, usePriorityStops } from "./PhaseControls";
+import { PhaseControls, usePriorityStops, YieldMenu } from "./PhaseControls";
+import { usePriorityController } from "./usePriorityController";
 import type { Card, ExternalPlayable, GameMetadata, Option, Player, Prompt, Response, RulesPriority, Snapshot, Zone } from "./protocol";
 
 const manaColor: Record<string, string> = { W: "white", U: "blue", B: "black", R: "red", G: "green", C: "colorless" };
@@ -44,8 +48,8 @@ function fanPosition(index: number, count: number): CSSProperties {
 const disclosed = (card: Card) => Boolean(card.visible && card.identity?.name);
 const visibleFace = (card: Card) => card.visible && !card.faceDown && card.identity?.name ? card.identity : undefined;
 
-function TableCard({ card, actionable, selected, activate, drag, dragging, inspect, hover, style, attack, inZoneViewer, external }: {
-  card: Card; actionable?: boolean; selected?: boolean; activate?: () => void;
+function TableCard({ card, actionable, selected, activate, drag, dragging, inspect, hover, style, attack, inZoneViewer, external, choiceId }: {
+  card: Card; actionable?: boolean; selected?: boolean; activate?: (event: MouseEvent<HTMLButtonElement>) => void; choiceId?: string;
   drag?: ButtonHTMLAttributes<HTMLButtonElement>; inspect?: () => void; hover: CardHover; style?: CSSProperties;
   dragging?: boolean; attack?: AttackControl; inZoneViewer?: boolean; external?: ExternalPlayable;
 }) {
@@ -56,9 +60,9 @@ function TableCard({ card, actionable, selected, activate, drag, dragging, inspe
   const name = face?.name ?? (card.faceDown ? "Face-down permanent" : "Hidden card");
   return <div className={`card-slot ${card.tapped ? "tapped" : ""}`} data-dragging={dragging || undefined} style={style}>
     <button key={face ? cardArtURL(face) : "back"} type="button" className={`table-card ${face && card.land ? "land" : ""} ${face ? "" : "card-back"}`}
-      data-card-id={card.id} data-attack-state={attack?.state} data-actionable={Boolean(actionable)} data-tapped={Boolean(card.tapped)}
-      aria-label={name} aria-description={[declaration, card.copy && "Copy", card.summoningSick && "Summoning sickness", attack?.label ? `Attacking ${attack.label}` : attack?.state === "target" && "Attack target"].filter(Boolean).join(". ") || undefined}
-      aria-pressed={selected || undefined}
+      data-card-id={card.id} data-choice-id={choiceId} data-attack-state={attack?.state} data-actionable={Boolean(actionable)} data-tapped={Boolean(card.tapped)}
+      aria-label={name} aria-description={[declaration, card.copy && "Copy", card.summoningSick && "Summoning sickness", attack?.label ? `${attack.state === "blocking" ? "Blocking" : "Assigned to"} ${attack.label}` : attack?.state === "target" && "Legal combat target"].filter(Boolean).join(". ") || undefined}
+      aria-pressed={choiceId ? Boolean(selected) : selected || undefined}
       aria-disabled={!activate && !drag || undefined} tabIndex={!activate && !drag ? -1 : undefined}
       onClick={activate} {...drag}
       onMouseEnter={(event) => hover(face, event.currentTarget)} onMouseLeave={() => hover()}
@@ -66,7 +70,7 @@ function TableCard({ card, actionable, selected, activate, drag, dragging, inspe
       onBlur={() => hover()} onContextMenu={inspect && ((event) => { event.preventDefault(); inspect(); })}>
       <CardSurface card={card} {...surfaceProps(external, !actionable)}>
         {!inZoneViewer && card.power !== undefined && <b className="pt">{card.power}/{card.toughness}</b>}
-        {attack?.state === "attacking" ? <span className="combat-tag">→ {attack.label}</span>
+        {attack?.state === "blocking" ? <span className="combat-tag">Blocking {attack.label}</span> : attack?.state === "attacking" ? <span className="combat-tag">→ {attack.label}</span>
           : card.attacking && <span className="combat-tag">Attacking</span>}
         {Boolean(card.blocking?.length) && <span className="combat-tag">Blocking</span>}
       </CardSurface>
@@ -75,9 +79,9 @@ function TableCard({ card, actionable, selected, activate, drag, dragging, inspe
   </div>;
 }
 
-function PlayerChip({ player, zone, zones, active, target, selected, selectTarget, selectZone, attack }: {
-  player: Player; zone: (name: string) => Zone | undefined; zones: string[];
-  active: boolean; attack?: AttackControl; target?: boolean; selected?: boolean; selectTarget: () => void; selectZone?: (zone: Zone) => void;
+function PlayerChip({ player, zone, zones, own, active, target, selected, selectTarget, selectZone, attack, zoneCandidate }: {
+  player: Player; zone: (name: string) => Zone | undefined; zones: string[]; own: boolean;
+  zoneCandidate?: (zone: Zone) => boolean; active: boolean; attack?: AttackControl; target?: boolean; selected?: boolean; selectTarget: () => void; selectZone?: (zone: Zone) => void;
 }) {
   return <div className="player-chip">
     <button type="button" className="player-life" data-motion-zone="player" data-seat={player.seat} data-attack-state={attack?.state} data-actionable={Boolean(target)} data-active={active}
@@ -89,28 +93,30 @@ function PlayerChip({ player, zone, zones, active, target, selected, selectTarge
     </button>
     <div className="zones">{zones.map((name) => {
       const entry = zone(name);
-      return <button className="zone-button" type="button" key={name} data-motion-zone={name === "hand" ? undefined : name} data-seat={player.seat} disabled={!selectZone || !entry?.cards?.some(disclosed)}
+      const shortcut = own && (name === "graveyard" ? "G" : name === "exile" ? "X" : undefined);
+      return <button aria-keyshortcuts={shortcut || undefined} title={shortcut ? name + " (" + shortcut + ")" : undefined} className="zone-button" type="button" key={name} data-actionable={entry && zoneCandidate?.(entry) || undefined} data-motion-zone={name === "hand" ? undefined : name} data-seat={player.seat} disabled={!selectZone || !entry?.cards?.some(disclosed)}
         onClick={() => entry && selectZone?.(entry)}>{name} <strong>{entry?.count ?? 0}</strong></button>;
     })}</div>
   </div>;
 }
 
 type Props = { game: Snapshot; seat: number; prompt?: Prompt; locked: boolean; metadata?: GameMetadata;
-  answer: (prompt: Prompt, response: Response) => void; back: () => void; tournamentTable?: boolean;
+  rejectedAutomation?: boolean; answer: (prompt: Prompt, response: Response, automatic?: boolean) => void | boolean; back: () => void; tournamentTable?: boolean;
   online: boolean; sendPriority: (preference: RulesPriority) => void; spectating?: boolean };
-type AutoPass = { until: "step" | "turn"; turn: number; step: string }
-  | { until: "end"; turn: number; activeSeat: number };
-export function Board({ game, seat, prompt, locked, metadata, answer, back, tournamentTable, online, sendPriority, spectating = false }: Props) {
+export function Board({ game, seat, prompt, locked, rejectedAutomation = false, metadata, answer, back, tournamentTable, online, sendPriority, spectating = false }: Props) {
   const [reviewId, setReviewId] = useState<string>();
   const showHover = useCardHover();
   const [openedZone, setOpenedZone] = useState<{ zone: string; ownerSeat: number }>();
+  const [zoneSearch, setZoneSearch] = useState<{ key: string; filter: CardFilter }>();
   const [actionMenu, setActionMenu] = useState<{ promptId: number; optionIds: string[]; externalId?: string }>();
-  const [targetSelection, setTargetSelection] = useState<{ gameId: string; promptId: number; ids: string[] }>();
-  const [autoPass, setAutoPass] = useState<AutoPass>();
+  const [targetSelection, setTargetSelection] = useState<{ gameId: string; promptId: number; ids: string[]; anchor?: string }>();
   const manaAnchor = useRef<ManaAnchor>(undefined);
   const targetIds = targetSelection?.gameId === game.gameId && targetSelection.promptId === prompt?.promptId ? targetSelection.ids : [];
   const isCurrent = prompt?.gameId === game.gameId && prompt.roomId === game.roomId;
-  const decision = !spectating && isCurrent && prompt?.pending ? prompt : undefined;
+  const currentPrompt = !spectating && online && !game.gameOver && isCurrent && prompt?.pending ? prompt : undefined;
+  const da = useDecisionAutomation(game.roomId, game.gameId, seat);
+  const autoChoice = rejectedAutomation ? undefined : da.responseFor(currentPrompt, game.pendingCast);
+  const decision = autoChoice ? undefined : currentPrompt;
   const scope = JSON.stringify([game.roomId, game.gameId, seat, spectating]);
   const arc = useRef<HandArcControl>(null);
   const available = useMemo(() => !spectating && !game.gameOver
@@ -169,47 +175,29 @@ export function Board({ game, seat, prompt, locked, metadata, answer, back, tour
   const boardRef = useDuelShortcuts(!spectating && online && !locked && !game.gameOver && !cardInMotion && (!decision || decision.supported));
   const priority = decision?.kind === "chooseAction";
   const pass = decision?.options.find((option) => option.responseId === "$pass");
-  const hasPriority = priority && decision.supported && Boolean(pass) && game.prioritySeat === seat;
   const myTurn = game.activeSeat === seat;
-  const turnSide = myTurn ? "own" : "other";
-  const phase = phaseControlStep(game.step);
-  const beforeEnd = phase !== "endOfTurn" && phase !== "cleanup";
-  // The opponent or a mandatory trigger choice can be first in the end step.
-  // Keep the hub stop until this seat actually receives end-step priority.
-  const yieldingToEnd = autoPass?.until === "end" && autoPass.turn === game.turn && autoPass.activeSeat === game.activeSeat &&
-    online && !game.gameOver && (beforeEnd || (phase === "endOfTurn" && (!hasPriority || locked)));
-  const priorityStops = usePriorityStops(game.roomId, online && !game.gameOver, sendPriority, !spectating,
-    yieldingToEnd ? `${turnSide}:end` : undefined);
-  const stackController = game.stack[0]?.controllerSeat;
-  // A controller taking another player's turn receives that player's private
-  // prompt. The relevant seat for the stack comparison is Forge's priority seat.
-  const ownStackPass = !priorityStops.hold && online && !game.gameOver && game.promptFollows &&
-    priority && decision.supported && pass && stackController === game.prioritySeat;
-  const attemptedOwnPass = useRef<number>(undefined);
-  const yieldingOwnStack = ownStackPass && (locked || attemptedOwnPass.current !== decision.promptId);
-  const hidePass = yieldingOwnStack || (!priorityStops.hold && (!priority || locked) && stackController === seat);
-  const stopped = priorityStops.stops.has(`${turnSide}:${phase}`);
+  const priorityStops = usePriorityStops(game.roomId, online && !game.gameOver, sendPriority, !spectating);
+  const priorityControl = usePriorityController({ game, seat, decision: currentPrompt, online: online && !spectating, locked,
+    busy: cardInMotion || !!decision && actionMenu?.promptId === decision.promptId, rejected: rejectedAutomation, ...priorityStops });
+  const autoResponse = autoChoice ?? priorityControl.autoResponse;
+  useEffect(() => {
+    if (currentPrompt && online && !locked && !rejectedAutomation && autoResponse) {
+      const sent = answer(currentPrompt, autoResponse, true);
+      if (sent && autoChoice) da.pinOrder(currentPrompt);
+    }
+  }, [currentPrompt, online, locked, rejectedAutomation, autoResponse, answer]);
+  const hidePass = Boolean(priorityControl.passing || priorityControl.continuing);
   const owner = game.players.find((player) => player.seat === seat);
   const opponent = game.players.find((player) => player.seat !== seat);
+  const allPermanents = useMemo(() => game.zones.filter(zone => zone.zone === "battlefield").flatMap(zone => zone.cards ?? []), [game.zones]);
+  const selecting = Boolean(!game.gameOver && decision?.supported &&
+    (decision.targets?.length || decision.combatSources?.length ||
+      ["chooseCards", "chooseBoardTargets", "mulliganPutBack", "chooseAttackers", "chooseBlockers",
+        "chooseDamageAssignmentOrder", "chooseCombatDamageAssignment"].includes(decision.kind)));
+  const field = useBattlefieldLayout(scope, JSON.stringify(spectating ? ["spectator"] : ["seat", owner?.name]),
+    allPermanents, game.cardMoves, selecting, !decision && !!game.promptFollows && !game.gameOver, game.gameOver);
   const attackPrompt = !game.gameOver && decision?.supported && decision.kind === "chooseAttackers" ? decision : undefined;
   const attacks = useAttackDeclaration(attackPrompt, opponent?.seat);
-  const autoPassCurrent = online && !game.gameOver && !priorityStops.hold && autoPass?.turn === game.turn &&
-    (autoPass.until === "end" ? yieldingToEnd : autoPass.step === game.step || (autoPass.until === "turn" && !stopped));
-
-  useEffect(() => {
-    // The hub normally handles this before publishing a prompt. A prompt that
-    // was already published when Hold changed (or after a bounded auto-pass
-    // batch) still needs its own ordinary response.
-    if (!ownStackPass) attemptedOwnPass.current = undefined;
-    else if (!locked && !cardInMotion && attemptedOwnPass.current !== decision.promptId) {
-      attemptedOwnPass.current = decision.promptId;
-      answer(decision, { responseId: pass.responseId });
-    }
-  }, [answer, cardInMotion, decision, locked, ownStackPass, pass]);
-
-  useEffect(() => {
-    if (autoPass && !autoPassCurrent) setAutoPass(undefined);
-  }, [autoPass, autoPassCurrent]);
   useEffect(() => {
     if (openedZone && !game.zones.some((zone) => zone.ownerSeat === openedZone.ownerSeat &&
       zone.zone === openedZone.zone && zone.cards.some(disclosed))) setOpenedZone(undefined);
@@ -218,22 +206,29 @@ export function Board({ game, seat, prompt, locked, metadata, answer, back, tour
   const manaPrompt = !game.gameOver && isManaChoice(decision) ? decision : undefined;
   const confirmation = !game.gameOver && !manaPrompt && simpleConfirmation(decision);
   const autoPay = !game.gameOver && payment?.options.find((option) => option.responseId === "$auto-pay");
-  const canAutoPass = autoPass?.until === "end" ? beforeEnd && hasPriority : !game.stack.length;
 
-  useEffect(() => {
-    // Only send a currently published ordinary-priority response. Every
-    // mandatory or specialized decision remains with the player.
-    if (!ownStackPass && !locked && !cardInMotion && autoPassCurrent && canAutoPass && decision?.supported && decision.kind === "chooseAction" && pass) {
-      const timer = setTimeout(() => answer(decision, { responseId: pass.responseId }), 220);
-      return () => clearTimeout(timer);
-    }
-  }, [answer, cardInMotion, autoPassCurrent, canAutoPass, decision, locked, ownStackPass, pass]);
-
+  const boardChoice = !game.gameOver ? battlefieldChoice(decision, game) : undefined;
+  const blockPrompt = decision?.supported && !game.gameOver && decision.kind === "chooseBlockers" &&
+    [...decision.combatSources, ...decision.combatTargets].every((item) => allPermanents.some((c) => c.id === item.objectId)) ? decision : undefined;
+  const blocks = useBlockDeclaration(blockPrompt);
+  useBattlefieldBox(boardRef, !locked && online && boardChoice?.prompt.unorderedSelection && boardChoice.max > 1
+    ? JSON.stringify([scope, decision?.promptId]) : undefined, (ids, additive) => {
+    if (!boardChoice || !decision) return;
+    const next = additive ? [...targetIds] : [];
+    for (const id of ids) if (next.length < boardChoice.max && !boardChoice.selected.has(id) && !next.includes(id)) next.push(id);
+    replaceSelection(next);
+  });
   if (!owner || !opponent) return <main className="shell"><p>Waiting for both seats.</p></main>;
-  const allPermanents = game.zones.filter((zone) => zone.zone === "battlefield").flatMap((zone) => zone.cards ?? []);
-  const boardChoice = !game.gameOver ? battlefieldChoice(decision, allPermanents) : undefined;
   const zoneFor = (who: number, zone: string) => game.zones.find((entry) => entry.ownerSeat === who && entry.zone === zone);
   const visibleZone = openedZone ? zoneFor(openedZone.ownerSeat, openedZone.zone) : undefined;
+  const zoneSearchKey = JSON.stringify([scope, decision?.promptId, visibleZone?.ownerSeat, visibleZone?.zone]);
+  const zoneFilter = zoneSearch?.key === zoneSearchKey ? zoneSearch.filter : emptyCardFilter;
+  const zoneChoices = visibleZone?.cards.filter(disclosed).map((card) => {
+    const candidate = decision?.cards.find((c) => c.id === card.id);
+    return { card, name: card.identity!.name, typeLine: candidate?.typeLine || card.typeLine,
+      colors: candidate?.colors, manaValue: candidate?.manaValue };
+  }) ?? [];
+  const filteringZone = !!visibleZone && !!boardChoice && zoneChoices.length > 6;
   function viewerFace(card: Card) {
     const grant = available.find((entry) => entry.objectId === card.id);
     if (grant) return grant.card;
@@ -267,47 +262,63 @@ export function Board({ game, seat, prompt, locked, metadata, answer, back, tour
   const respond = (response: Response) => {
     if (decision && !locked) {
       setActionMenu(undefined);
+      if (boardChoice && openedZone) setOpenedZone(undefined);
       showHover();
-      answer(decision, response);
+      return answer(decision, response);
     }
   };
 
   const hoverCard: CardHover = (identity, source) => showHover(activeDrag ? undefined : identity, source);
 
-  function toggleTarget(id: string) {
-    if (!decision || locked) return;
-    if (boardChoice?.max === 1) return respond(boardChoice.response([id]));
-    if (targetIds.includes(id)) setTargetSelection({ gameId: decision.gameId, promptId: decision.promptId, ids: targetIds.filter((value) => value !== id) });
-    else if (targetIds.length < (boardChoice?.max ?? decision.maxSelections)) setTargetSelection({ gameId: decision.gameId, promptId: decision.promptId, ids: [...targetIds, id] });
+  function replaceSelection(ids: string[], anchor?: string) {
+    if (decision && !locked) setTargetSelection({ gameId: decision.gameId, promptId: decision.promptId, ids, anchor });
   }
 
-  function chooseAction(options: Option[], externalId?: string) {
+  function selectId(id: string, max: number, event?: MouseEvent) {
+    if (!decision || locked || !online) return;
+    if (boardChoice?.singleton) return respond(boardChoice.response([id]));
+    const anchor = targetSelection?.gameId === decision.gameId && targetSelection.promptId === decision.promptId ? targetSelection.anchor : undefined;
+    if (event?.shiftKey && decision.unorderedSelection && max > 1) {
+      const next = [...targetIds];
+      for (const value of rangeIds(event, anchor, id)) if (next.length < max && !next.includes(value)) next.push(value);
+      replaceSelection(next, anchor ?? id);
+    } else if (targetIds.includes(id)) replaceSelection(targetIds.filter((value) => value !== id), id);
+    else if (max === 1) replaceSelection([id], id);
+    else if (targetIds.length < max) replaceSelection([...targetIds, id], id);
+  }
+  function toggleTarget(id: string, event?: MouseEvent) {
+    if (decision?.kind === "chooseBoardTargets" && decision.targets.some((item) => item.responseId === id && !item.selected))
+      selectId(id, decision.maxSelections, event);
+  }
+
+  function chooseAction(options: Option[], externalId?: string, origin?: HTMLElement) {
     if (!decision || locked) return;
     const cardId = options[0]?.cardId;
     if (cardId) {
-      const source = document.querySelector(`.duel .table-card[data-card-id="${CSS.escape(cardId)}"]`);
-      if (source) manaAnchor.current = { gameId: game.gameId, cardId, rect: source.getBoundingClientRect() };
+      const source = origin ?? boardRef.current?.querySelector<HTMLElement>(`.table-card[data-card-id="${CSS.escape(cardId)}"]`);
+      if (source) manaAnchor.current = { gameId: game.gameId, cardId, node: source, rect: source.getBoundingClientRect() };
     }
     if (options.length === 1) return respond({ responseId: options[0].responseId });
     if (options.length > 1) return setActionMenu({ promptId: decision.promptId, optionIds: options.map((option) => option.responseId), externalId });
   }
 
-  function toggleDecisionCard(id: string) {
-    if (!decision?.supported || locked || !decision.cards.some((card) => card.id === id && !card.readOnly)) return;
-    const ids = targetIds.includes(id) ? targetIds.filter((selected) => selected !== id)
-      : targetIds.length < decision.maxCardSelections ? [...targetIds, id] : targetIds;
-    setTargetSelection({ gameId: game.gameId, promptId: decision.promptId, ids });
+  function toggleDecisionCard(id: string, event?: MouseEvent) {
+    if (decision?.supported && decision.cards.some((card) => card.id === id && !card.readOnly))
+      selectId(id, decision.maxCardSelections, event);
   }
 
   function showCard(card: Card, zone: string, view: {
     style?: CSSProperties; viewer?: boolean; inArc?: boolean; external?: ExternalPlayable; exiting?: boolean;
   } = {}) {
     const { external, inArc, viewer } = view;
-    const targets = decision?.targets.filter((target) => target.objectId === card.id && !target.selected) ?? [];
-    const boardId = zone === "battlefield" ? boardChoice?.candidates.get(card.id) : undefined;
-    const chosenOnTable = Boolean(boardId && (targetIds.includes(boardId) || boardChoice?.selected.has(boardId)));
-    const chooseOnTable = !locked && boardChoice && boardId && !boardChoice.selected.has(boardId) &&
-      (chosenOnTable || targetIds.length < boardChoice.max) ? () => toggleTarget(boardId) : undefined;
+    const targets = !external && decision?.kind === "chooseBoardTargets" ? decision.targets.filter((t) => t.objectId === card.id && !t.selected) : [];
+    const cardPrompt = decision?.kind === "chooseCards" || decision?.kind === "mulliganPutBack";
+    const cardCandidate = !external && cardPrompt ? decision.cards.find((c) => c.id === card.id && !c.readOnly) : undefined;
+    const id = cardCandidate ? card.id : targets.length === 1 ? targets[0].responseId : undefined;
+    const selected = Boolean(id && targetIds.includes(id));
+    const max = decision && (cardPrompt ? decision.maxCardSelections : decision.maxSelections);
+    const canSelect = id && max !== undefined && (selected || max === 1 || targetIds.length < max);
+    const choose = !locked && canSelect ? (event: MouseEvent) => selectId(id, max!, event) : undefined;
     const movedEntry = viewer && available.some((item) => item.objectId === card.id && item.zone === zone);
     const options = decision?.supported ? decision.options.filter((option) => option.cardId === card.id && !undoAction(option) &&
       !(movedEntry && activeUse(option) && (decision.kind === "chooseAction" || decision.kind === "payManaCost"))) : [];
@@ -318,25 +329,20 @@ export function Board({ game, seat, prompt, locked, metadata, answer, back, tour
     const interact = online && !spectating && !game.gameOver && !view.exiting;
     const canDrag = interact && (Boolean(inArc) || play.length > 0);
     const inspect = spectating || !visibleFace(card) ? undefined : () => setReviewId(card.id);
-    const combat = !locked && attackPrompt && zone === "battlefield" ? attacks.cardControl(card.id) : undefined;
-    const chooseInViewer = viewer && decision?.kind === "chooseCards" &&
-      decision.cards.some((item) => item.id === card.id && !item.readOnly) &&
-      (targetIds.includes(card.id) || targetIds.length < decision.maxCardSelections);
+    const combat = !locked && zone === "battlefield" ? blockPrompt ? blocks.cardControl(card.id)
+      : attackPrompt ? attacks.cardControl(card.id) : undefined : undefined;
     const activate = spectating || view.exiting ? undefined
-      : boardChoice && zone === "battlefield" ? chooseOnTable
-      : attackPrompt && zone === "battlefield" ? combat?.activate
-      : () => {
-        if (!locked && targets.length === 1 && !external) toggleTarget(targets[0].responseId);
-        else if (!locked && chooseInViewer) toggleDecisionCard(card.id);
-        else if (interact && !locked && clickOptions.length && !external) chooseAction(clickOptions);
-        else if (interact && play.length && !viewer) chooseAction(play, external?.id);
+      : (boardChoice || (attackPrompt || blockPrompt) && zone === "battlefield") && !external ? choose ?? combat?.activate ?? (viewer ? inspect : undefined)
+      : (event: MouseEvent) => {
+        if (choose) choose(event);
+        else if (interact && !locked && clickOptions.length && !external) chooseAction(clickOptions, undefined, event.currentTarget as HTMLElement);
+        else if (interact && play.length && !viewer) chooseAction(play, external?.id, event.currentTarget as HTMLElement);
         else inspect?.();
       };
-    const actionable = !locked && !view.exiting && Boolean(external ? play.length : boardChoice ? chooseOnTable
-      : chooseInViewer || combat?.activate || options.length || targets.length);
-    return <TableCard key={card.id} card={card} actionable={actionable} attack={combat} inZoneViewer={viewer} external={external}
-      selected={combat?.state === "choosing" || combat?.state === "attacking" || chosenOnTable ||
-        Boolean(chooseInViewer && targetIds.includes(card.id)) || targets.some((target) => targetIds.includes(target.responseId))}
+    const actionable = !locked && !view.exiting && Boolean(external ? play.length : choose || combat?.activate || options.length);
+    return <TableCard key={card.id} card={card} actionable={actionable} choiceId={id} attack={combat} inZoneViewer={viewer} external={external}
+      selected={combat?.state === "choosing" || combat?.state === "attacking" || combat?.state === "blocking" ||
+        combat?.state === "defending" || selected || cardCandidate?.selected || (!external && decision?.targets.some((t) => t.objectId === card.id && t.selected))}
       activate={activate} inspect={inspect} hover={inArc ? noHover : hoverCard} style={view.style}
       dragging={activeDrag?.cardId === card.id && activeDrag.group === descriptor.group && activeDrag.zone === zone}
       drag={canDrag ? cardDrag.handlers(descriptor) : undefined} />;
@@ -356,26 +362,24 @@ export function Board({ game, seat, prompt, locked, metadata, answer, back, tour
   }
 
   const showPlayer = (player: Player, own: boolean) => {
-    const targets = decision?.targets.filter((target) => target.seat === player.seat && !target.selected) ?? [];
+    const targets = decision?.targets.filter((target) => target.kind === "player" && target.seat === player.seat && !target.selected) ?? [];
+    const canSelect = targets.length === 1 && (targetIds.includes(targets[0].responseId) || decision!.maxSelections === 1 || targetIds.length < decision!.maxSelections);
     const combat = attackPrompt ? attacks.playerControl(player.seat) : undefined;
-    return <PlayerChip player={player} attack={combat} zone={(zone) => zoneFor(player.seat, zone)}
+    return <PlayerChip player={player} own={own} attack={combat} zone={(zone) => zoneFor(player.seat, zone)}
       zones={[...(own ? [] : ["hand"]), "library", "graveyard", "exile", ...(zoneFor(player.seat, "command")?.count ? ["command"] : [])]}
+      zoneCandidate={(zone) => zone.cards.some((card) => boardChoice?.candidates.has(card.id))}
       active={!game.gameOver && game.activeSeat === player.seat}
       selected={targets.some((target) => targetIds.includes(target.responseId))}
-      target={!locked && Boolean(combat?.activate || targets.length === 1)}
+      target={!locked && Boolean(combat?.activate || canSelect)}
       selectTarget={combat?.activate ?? (() => targets.length === 1 && toggleTarget(targets[0].responseId))}
       selectZone={(zone) => {
         setReviewId(undefined);
         setOpenedZone({ ownerSeat: zone.ownerSeat, zone: zone.zone });
       }} />;
   };
-  const showPermanents = (who: number, lands: boolean) => allPermanents.filter((card) =>
-    card.controllerSeat === who && Boolean(card.land) === lands).map((card) => showCard(card, "battlefield"));
+  const showPermanent = (card: Card) => showCard(card, "battlefield");
   const turnLabel = game.gameOver ? "Game over" : myTurn && !spectating ? "Your turn"
     : `${(myTurn ? owner : opponent).name}'s turn`;
-  const stackPass = Boolean(game.stack.length && decision?.options.some((option) => option.responseId === "$pass-stack"));
-  const canYieldToEnd = game.turn > 0 && beforeEnd &&
-    (decision ? hasPriority : game.prioritySeat === opponent.seat);
   const priorityOptions = priority ? decision.options.filter((option) =>
     undoAction(option) || !option.cardId && option.kind !== "pass" && option.responseId !== "$pass-stack") : [];
 
@@ -387,8 +391,10 @@ export function Board({ game, seat, prompt, locked, metadata, answer, back, tour
         {showHand(opponentHand, true)}
       </section>
       <aside className="duel-tools">
+        {!spectating && <DecisionAutomationSettings automation={da} />}
+        <BattlefieldSettings field={field} />
         {metadata && <p className="score">Game {metadata.gameNumber} · {metadata.score[seat] ?? 0}–{metadata.score[opponent.seat] ?? 0}</p>}
-        {(metadata || Boolean(notices?.length)) && <details className="log"><summary onClick={(event) => dismissOpenDetails(event.currentTarget)}>Game log</summary>
+        {(metadata || Boolean(notices?.length)) && <details className="log"><summary aria-keyshortcuts="L" onClick={(event) => dismissOpenDetails(event.currentTarget)}>Game log</summary>
           <div className="log-content">
             {notices && notices.length > 0 && <>
               <h3>Your notices</h3>
@@ -401,21 +407,19 @@ export function Board({ game, seat, prompt, locked, metadata, answer, back, tour
         </details>}
       </aside>
       <section className="battlefield away" data-motion-zone="battlefield" data-seat={opponent.seat} aria-label={spectating ? `${opponent.name}'s battlefield` : "Opponent battlefield"}>
-        <div className="permanents lands">{showPermanents(opponent.seat, true)}</div>
-        <div className="permanents">{showPermanents(opponent.seat, false)}</div>
+        <BattlefieldRows field={field} seat={opponent.seat} players={game.players} away renderCard={showPermanent} />
       </section>
       <div className="center-line">
         <span className="waiting" role="status" data-decision={Boolean(decision && !locked)}>{
           game.gameOver ? (game.winnerSeat === undefined ? "Draw" : game.winnerSeat === seat && !spectating ? "You won"
             : `${(game.winnerSeat === seat ? owner : opponent).name} won`)
-            : !online ? "Reconnecting…" : spectating ? "Watching live" : locked ? "Syncing…"
+            : !online ? "Reconnecting…" : spectating ? "Watching live" : priorityControl.status ? priorityControl.status : locked ? "Syncing…"
             : attackPrompt ? (attacks.choosing ? `Choose a defender for ${attacks.choosing.label}` : "Declare attackers")
-            : decision ? "Your decision" : "Waiting for opponent"
+            : priority ? "Your priority" : decision ? "Your decision" : "Waiting for opponent"
         }</span>
       </div>
       <section className="battlefield home" data-motion-zone="battlefield" data-seat={seat} aria-label={spectating ? `${owner.name}'s battlefield` : "Your battlefield"}>
-        <div className="permanents">{showPermanents(seat, false)}</div>
-        <div className="permanents lands">{showPermanents(seat, true)}</div>
+        <BattlefieldRows field={field} seat={seat} players={game.players} renderCard={showPermanent} />
       </section>
       <div className="player-info own-info">{showPlayer(owner, true)}
         <div className="mana-pool" aria-label="Mana pool"><small>Mana pool</small>
@@ -431,30 +435,28 @@ export function Board({ game, seat, prompt, locked, metadata, answer, back, tour
           visibleObjectIds={disclosedObjects}
           renderCard={(card, external, exiting) => showCard(card, external?.zone ?? "hand", { inArc: true, external, exiting })} />}
       </section>
-      <SpellStack objects={stack} targets={locked ? undefined : decision?.targets} targetIds={targetIds}
+      <SpellStack objects={stack} targets={locked || decision?.kind !== "chooseBoardTargets" ? undefined : decision.targets} targetIds={targetIds} max={decision?.maxSelections ?? 0}
         hoverCard={hoverCard} toggleTarget={toggleTarget} inspect={(id) => { setOpenedZone(undefined); setReviewId(id); }} />
       <CardMovements key={`${game.roomId}:${game.gameId}:${seat}:${spectating}`} game={game} online={online} pending={pendingCast} locked={locked} prompt={decision} />
       {!spectating && <div className="action-dock">
-        {decision && !priority && !payment && !attackPrompt && !confirmation && !manaPrompt && !boardChoice && <Decision key={`${decision.gameId}:${decision.promptId}`} prompt={decision}
-          toggleTarget={toggleTarget} targetIds={targetIds} toggleCard={toggleDecisionCard} submit={respond} disabled={locked} />}
-        {Boolean(currentMenu?.length) && currentMenu && <DecisionPanel key={decision?.promptId} title="Choose an action">
-          <div data-art-focus>
-            {actionCard && <DecisionCard card={surfaceIdentity(actionCard, Boolean(actionPermission?.preparedSourceId), actionPermission?.manaCost)} focusable />}
-            <Options options={currentMenu} submit={respond} />
-          </div>
-          <footer><button type="button" className="quiet" onClick={(event) => {
-            dismissPanel(event.currentTarget.closest(".decision"));
-            cancelCardRelease(event.currentTarget.closest<HTMLElement>(".duel"), actionSource);
-            setActionMenu(undefined);
-          }}>Close</button></footer>
-        </DecisionPanel>}
+        {decision && !priority && !payment && !attackPrompt && !blockPrompt && !confirmation && !manaPrompt && !boardChoice && <Decision key={`${decision.gameId}:${decision.promptId}`} prompt={decision}
+          toggleTarget={toggleTarget} targetIds={targetIds} toggleCard={toggleDecisionCard} clearCards={() => replaceSelection([])} submit={respond} disabled={locked} automation={da} />}
+        {priorityControl.continuing && <button type="button" className="stop-yield" aria-keyshortcuts="Escape"
+          onClick={priorityControl.cancel}>Cancel auto-pass</button>}
         <fieldset className="priority-actions" aria-label="Priority controls" disabled={locked}>
-          {boardChoice ? <BattlefieldActions choice={boardChoice} ids={targetIds} submit={respond} /> : confirmation ? <ConfirmationActions confirmation={confirmation} submit={respond} /> : attackPrompt ? <>
+          {boardChoice ? <BattlefieldActions choice={boardChoice} ids={targetIds} clear={() => replaceSelection([])} submit={respond} /> : confirmation ? <ConfirmationActions confirmation={confirmation} submit={respond} /> : blockPrompt ? <>
+            <div className="confirmation-question" role="status"><strong>{blockPrompt.title || "Declare blockers"}</strong>
+              <span>{blocks.source ? `Choose an attacker for ${blocks.source.label}` : "Choose a blocker, then the attacker it blocks."}</span>
+              <span>{blocks.pairs.length} assigned</span></div>
+            {(blocks.source || blocks.pairs.length > 0) && <button type="button" aria-keyshortcuts="Escape" onClick={blocks.clear}>Clear</button>}
+            <button type="button" className="primary" disabled={!blocks.complete} aria-keyshortcuts="Space"
+              onClick={() => respond({ responseId: "$submit", assignments: blocks.pairs })}>{blocks.pairs.length ? "Confirm blocks" : "No blocks"}</button>
+          </> : attackPrompt ? <>
             <div className="attack-shortcuts">
               <button type="button" disabled={!attacks.canStrikeAll} onClick={attacks.strikeAll}>All Strike</button>
               <button type="button" onClick={() => respond({ responseId: "$submit", assignments: [] })}>No Attack</button>
             </div>
-            {attacks.hasDraft && <button className="quiet" type="button" onClick={attacks.clear}>Cancel</button>}
+            {attacks.hasDraft && <button className="quiet" type="button" aria-keyshortcuts="Escape" onClick={attacks.clear}>Cancel</button>}
             <button className="primary" type="button" aria-keyshortcuts="Space" disabled={Boolean(attacks.choosing)}
               onClick={() => respond({ responseId: "$submit", assignments: attacks.assignments })}>Confirm</button>
           </> : <>
@@ -466,16 +468,8 @@ export function Board({ game, seat, prompt, locked, metadata, answer, back, tour
                 <button type="button" className="quiet" onClick={() => respond({ responseId: "$cancel" })}>Cancel action</button>}
             </section>}
             {priorityOptions.length > 0 && <Options options={priorityOptions} submit={respond} />}
-            {autoPassCurrent ? <button type="button" onClick={() => setAutoPass(undefined)}>Cancel auto-pass</button> : (priority || canYieldToEnd) && !game.gameOver && !priorityStops.hold &&
-              <details className="auto-pass"><summary onClick={(event) => dismissOpenDetails(event.currentTarget)}>Auto-pass</summary><div className="choices">
-                {priority && <>
-                  <button type="button" onClick={() => setAutoPass({ until: "step", step: game.step, turn: game.turn })}>This step</button>
-                  <button type="button" onClick={() => setAutoPass({ until: "turn", step: game.step, turn: game.turn })}>This turn</button>
-                </>}
-                <button type="button" aria-keyshortcuts="E" title="Until end step (E)" disabled={!canYieldToEnd}
-                  onClick={() => setAutoPass({ until: "end", turn: game.turn, activeSeat: game.activeSeat })}>Until end step</button>
-              </div></details>}
-            {stackPass && !hidePass && <button type="button" onClick={() => respond({ responseId: "$pass-stack" })}>Pass until stack resolves</button>}
+            {!priorityControl.continuing && !priorityStops.hold && !game.gameOver && (priority || !decision) &&
+              <YieldMenu game={game} seat={seat} disabled={!priorityControl.canBegin} begin={priorityControl.begin} />}
             {game.gameOver && metadata?.result?.matchFinished ? <button className="primary" type="button" onClick={back}>
               {tournamentTable ? "Return to tournament" : "Return to room"}
             </button> : autoPay ? <button type="button" className="primary" aria-keyshortcuts="Space"
@@ -486,6 +480,13 @@ export function Board({ game, seat, prompt, locked, metadata, answer, back, tour
         </fieldset>
       </div>}
     </section>
+    {currentMenu && currentMenu.length > 0 && decision && <ActionMenu gameId={decision.gameId} sourceId={actionSource} options={currentMenu}
+      name={actionCard ? visibleFace(actionCard)?.name : undefined} anchor={manaAnchor.current} locked={locked} submit={respond} close={() => {
+        cancelCardRelease(boardRef.current, actionSource);
+        const source = manaAnchor.current?.node;
+        if (source?.isConnected && source.dataset.cardId === actionSource) source.focus({preventScroll:true});
+        setActionMenu(undefined);
+      }} />}
     {manaPrompt && <ManaChoiceMenu key={`${manaPrompt.gameId}:${manaPrompt.promptId}`} prompt={manaPrompt}
       anchor={manaAnchor.current} locked={locked} submit={respond} />}
     <PhaseControls game={game} turnLabel={turnLabel} myTurn={myTurn} online={online} {...priorityStops}
@@ -494,7 +495,11 @@ export function Board({ game, seat, prompt, locked, metadata, answer, back, tour
       <CardSurface card={dragView} {...surfaceProps(projection(activeDrag), !playOptions(activeDrag).length)} />
     </div>}
     {review && <section className="inspection" aria-label={libraryTop ? "Library top" : "Card preview"}><header className="inspection-actions">
-      <button type="button" className="quiet" onClick={(event) => {
+      {reviewedStackObject && !reviewedStackObject.pending && !spectating && !priorityStops.hold &&
+        <button type="button" disabled={!priorityControl.canBegin} onClick={() => {
+          priorityControl.begin({ kind: "stack", id: reviewedStackObject.id }); setReviewId(undefined);
+        }}>Yield until this resolves</button>}
+      <button type="button" aria-keyshortcuts="Escape" className="quiet" onClick={(event) => {
         dismissPanel(event.currentTarget.closest(".inspection"));
         setReviewId(undefined);
         if (libraryTop) setOpenedZone(undefined);
@@ -508,11 +513,19 @@ export function Board({ game, seat, prompt, locked, metadata, answer, back, tour
       {review.counters?.map((counter) => <p key={counter.name}>{counter.name} × {counter.value}</p>)}
     </section>}
     {visibleZone && visibleZone.zone !== "library" && !review && visibleZone.cards.some(disclosed) && <section className="inspection" aria-label="Zone contents"><header><h2>{visibleZone.zone}</h2>
-      <button type="button" className="quiet" onClick={(event) => {
+      <button type="button" aria-keyshortcuts="Escape" className="quiet" onClick={(event) => {
         dismissPanel(event.currentTarget.closest(".inspection"));
         setOpenedZone(undefined);
       }}>Close</button></header>
-      <div className="choice-grid">{visibleZone.cards.filter(disclosed).map((card) => showCard(viewerFace(card), visibleZone.zone, { viewer: true }))}</div>
+      {filteringZone && <CardFilters cards={zoneChoices} filters={zoneFilter} change={filter => setZoneSearch({ key: zoneSearchKey, filter })} />}
+      <div className="choice-grid">{zoneChoices.filter(c => !filteringZone || matchingCard(c, zoneFilter))
+        .map(({card}) => showCard(viewerFace(card), visibleZone.zone, { viewer: true }))}</div>
+      {boardChoice && !boardChoice.singleton && <footer className="zone-choice-actions">
+        <span role="status">{targetIds.length} selected</span>
+        <button type="button" disabled={locked || !targetIds.length} onClick={() => replaceSelection([])}>Clear</button>
+        <button type="button" className="primary" disabled={locked || targetIds.length < boardChoice.min || targetIds.length > boardChoice.max}
+          onClick={() => respond(boardChoice.response(targetIds))}>Confirm</button>
+      </footer>}
     </section>}
   </main>;
 }
