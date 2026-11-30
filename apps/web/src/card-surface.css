@@ -68,6 +68,7 @@
   padding: 0;
   transform-style: preserve-3d;
 }
+.physical-arc .table-card:has(> .card-surface) { border-width: 0; }
 .duel .floating-hand-card, .duel .moving-card, .duel .card-release { border: 0; background: transparent; }
 .duel .card-release { position: fixed; top: 0; left: 0; pointer-events: none; will-change: transform; z-index: 7; }
 .duel [data-held-release] { visibility: hidden; }
@@ -94,6 +95,8 @@
 .card-spell-face .spell-face-cost { font: 700 7.5cqi/1.1 var(--font-body); white-space: nowrap; }
 .card-spell-face .spell-face-type { display: block; margin-block: 20% 5%; font: 700 7cqi/1.1 Georgia, serif; }
 .card-spell-face .spell-face-rules { display: block; white-space: pre-line; font: 500 7.5cqi/1.2 Georgia, serif; }
+.card-spell-face[data-long-rules] .spell-face-type { margin-top: 10%; }
+.card-spell-face[data-long-rules] .spell-face-rules { font-size: 6cqi; }
 .inspection > .card-spell-face {
   position: relative;
   inset: auto;

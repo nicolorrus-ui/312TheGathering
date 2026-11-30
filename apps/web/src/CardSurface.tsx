@@ -7,7 +7,6 @@ import type { Card } from "./protocol";
 import "./card-surface.css";
 
 export type SurfaceCard = Pick<Card, "visible" | "faceDown" | "identity" | "copy" | "summoningSick" | "typeLine" | "oracle">;
-export type SurfaceDetails = { manaCost?: string; typeLine?: string; oracle?: string };
 
 /** A prepared copy represents its own spell. Look up that spell's printing by name. */
 export function surfaceIdentity(card: SurfaceCard, prepared = false, manaCost?: string) {

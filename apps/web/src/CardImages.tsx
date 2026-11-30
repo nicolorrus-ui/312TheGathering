@@ -4,9 +4,7 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState, ty
 import type { Identity } from "./protocol";
 import { BroadcastOracle } from "./BroadcastOracle";
 
-import type { SurfaceDetails } from "./CardSurface";
-
-type ImageIdentity = Identity & { tokenCopy?: boolean; spellDetails?: SurfaceDetails };
+type ImageIdentity = Identity & { tokenCopy?: boolean; spellDetails?: { manaCost?: string; typeLine?: string; oracle?: string } };
 export function imageIdentity(face?: Identity, copy?: boolean): ImageIdentity | undefined {
   return face?.token && copy ? { ...face, tokenCopy: true } : face;
 }
@@ -136,7 +134,8 @@ export function CardImage({ identity, className, decorative = false, eager = fal
   const src = [art, ...sources].find((source) => source && !failed.includes(source));
   if (!src && fallbackName && identity.spellDetails) {
     const { manaCost, typeLine, oracle } = identity.spellDetails;
-    return <span role="img" aria-label={identity.name} className={`${className} card-spell-face`}>
+    return <span role="img" aria-label={identity.name} className={`${className} card-spell-face`}
+      data-long-rules={(oracle?.length ?? 0) > 170 || undefined}>
       <span className="spell-face-title"><span>{identity.name}</span><span className="spell-face-cost">{manaCost}</span></span>
       {typeLine && <span className="spell-face-type">{typeLine}</span>}
       {oracle && <span className="spell-face-rules">{oracle}</span>}

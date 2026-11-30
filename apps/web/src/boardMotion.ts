@@ -32,7 +32,6 @@ function play(element: HTMLElement, frames: Keyframe[], duration: number, finish
     finish();
   };
   animation.finished.then(done, done);
-  return animation;
 }
 
 type Release = { source: HTMLElement; ghost: HTMLElement; external: boolean; exiting?: boolean };
