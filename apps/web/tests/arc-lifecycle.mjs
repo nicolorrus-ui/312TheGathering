@@ -219,6 +219,32 @@ export async function checkArcLifecycle({ page, game, send, prompt, responses })
     assert.equal(responses.length, before + 1);
     assert.deepEqual(target ? responses.at(-1).targetIds : responses.at(-1).cardIds, [target ? "grave-target" : a.objectId]);
   }
+  // One physical card offers both a cast and an ability. An updated grant or
+  // prompt can remove a route while its already opened menu is on screen.
+  const multiple = { ...a, operations: ["cast", "activateAbility"] };
+  const cast = { kind: "cast", cardId: a.objectId, responseId: "announced-spell", label: "Cast from graveyard" };
+  const activate = { kind: "activateAbility", cardId: a.objectId, responseId: "grave-ability", label: "Activate from graveyard" };
+  update([multiple]);
+  prompt("chooseAction", { options: [cast, activate] });
+  await select(a.id).click();
+  const menu = page.getByRole("region", { name: "Choose an action", exact: true });
+  await menu.getByRole("button", { name: activate.label }).waitFor();
+  assert.equal(await slot(a.id).count(), 1);
+  const beforeChange = responses.length;
+  update([{ ...a, operations: ["activateAbility"] }]);
+  await menu.getByRole("button", { name: cast.label }).waitFor({ state: "detached" });
+  await menu.getByRole("button", { name: activate.label }).click();
+  await frames(2);
+  assert.equal(responses.length, beforeChange + 1);
+  assert.equal(responses.at(-1).responseId, activate.responseId);
+  update([multiple]);
+  prompt("chooseAction", { options: [cast, activate] });
+  await select(a.id).click();
+  await menu.waitFor();
+  prompt("chooseAction", { options: [] });
+  await menu.waitFor({ state: "detached" });
+  assert.equal(responses.length, beforeChange + 1);
+
   // An object may leave and return under the same Forge physical card ID
   // between snapshots. Only a genuinely new hand incarnation moves to the end.
   const readHand = () => handSlots.evaluateAll(els => els.map(el => el.dataset.arcId));

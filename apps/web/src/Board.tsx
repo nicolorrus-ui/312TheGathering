@@ -145,8 +145,10 @@ export function Board({ game, seat, prompt, locked, metadata, answer, back, tour
     return game.zones.filter((zone) => zone.zone === card.zone).flatMap((zone) => zone.cards).find((item) => item.id === card.cardId);
   }
   function playOptions(card: DragCard) {
+    const grant = projection(card);
     if (!online || locked || game.gameOver || !decision?.supported || !locate(card)) return [];
     return decision.options.filter((option) => option.cardId === card.cardId && activeUse(option) &&
+      (!grant || grant.operations.some((kind) => kind === option.kind)) &&
       (decision.kind === "chooseAction" || option.kind === "cast" || option.kind === "playLand" ||
         (card.group === "external" && decision.kind === "payManaCost")));
   }
@@ -236,11 +238,11 @@ export function Board({ game, seat, prompt, locked, metadata, answer, back, tour
   const reviewedPermission = available.find((entry) => entry.objectId === review?.id);
   const reviewFace = review && surfaceIdentity(review, Boolean(reviewedPermission?.preparedSourceId), reviewedPermission?.manaCost);
   const notices = spectating ? undefined : game.viewerNotices;
-  const currentMenu = actionMenu && decision?.promptId === actionMenu.promptId &&
-    (!actionMenu.externalId || available.some((item) => item.id === actionMenu.externalId))
-    ? decision.options.filter((option) => actionMenu.optionIds.includes(option.responseId)) : undefined;
+  const actionPermission = actionMenu?.externalId ? available.find((entry) => entry.id === actionMenu.externalId) : undefined;
+  const currentMenu = actionMenu && decision?.promptId === actionMenu.promptId
+    ? decision.options.filter((option) => actionMenu.optionIds.includes(option.responseId) &&
+      (!actionMenu.externalId || actionPermission?.operations.some((kind) => kind === option.kind))) : undefined;
   const actionSource = currentMenu?.[0]?.cardId;
-  const actionPermission = available.find((entry) => entry.id === actionMenu?.externalId);
   const actionCard = actionSource && currentMenu?.every((option) => option.cardId === actionSource)
     ? actionPermission?.card ?? game.zones.flatMap((zone) => zone.cards).find((card) => card.id === actionSource) : undefined;
   const respond = (response: Response) => {
