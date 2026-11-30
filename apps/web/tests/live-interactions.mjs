@@ -247,7 +247,10 @@ try {
   console.log("Verified live spectator access, private-state boundaries, and spectator reload");
 
   const hold = actor.page.getByRole("switch", { name: "Hold priority" });
-  const holdPreference = () => actor.received.filter(({ type }) => type === "rules.priority").at(-1)?.payload.hold;
+  const holdPreference = () => {
+    const ack = actor.received.findLast(({ type }) => type === "rules.priority");
+    return ack && Boolean(ack.payload.hold);
+  };
   assert.equal(await hold.getAttribute("aria-checked"), "true");
   await hold.click();
   await until(() => holdPreference() === false, "automatic own-stack passing enabled");

@@ -228,8 +228,9 @@ async function holdShortcut() {
   await checkHold(false);
   assert.equal(await button("Pass priority").count(), 0);
   assert.equal(await button("Pass until stack resolves").count(), 0);
-  // The opponent is choosing a response to our object.
-  snapshot({ prioritySeat: 1, stack: stack(0) });
+  // The opponent is choosing a response to our object. Their snapshot can
+  // arrive before the clear for our already answered decision.
+  snapshot({ prioritySeat: 1, stack: stack(0), promptFollows: false });
   await hold.evaluate(el => el.blur()); // Space on a focused switch toggles the switch natively.
   await silent(() => press("Space"));
   await checkHold(false);
