@@ -199,24 +199,19 @@ export async function checkArcLifecycle({ page, game, send, prompt, responses })
   await select(a.id).waitFor();
   for (const kind of ["chooseBoardTargets", "chooseCards"]) {
     const target = kind === "chooseBoardTargets";
-    const panel = page.locator(".decision");
     prompt(kind, target ? {
       minSelections: 1, maxSelections: 1, includesOtherZones: true,
       targets: [{ kind: "card", objectId: a.objectId, responseId: "grave-target", label: "Faithless Looting" }],
     } : { minCardSelections: 1, maxCardSelections: 1, includesOtherZones: true,
       cards: [{ id: a.objectId, name: "Faithless Looting" }] });
-    await panel.waitFor();
-    await panel.getByRole("button", { name: "Minimize" }).click();
+    await page.getByRole("status", { name: "Battlefield choice" }).waitFor();
+    assert.equal(await select(a.id).getAttribute("data-actionable"), "false");
     await page.locator('.zone-button[data-motion-zone="graveyard"][data-seat="0"]').click();
     const viewer = page.getByRole("region", { name: "Zone contents" });
     const choice = viewer.locator(`[data-card-id="${a.objectId}"]`);
     assert.equal(await choice.getAttribute("data-actionable"), "true");
-    await choice.click();
-    assert.equal(await choice.getAttribute("aria-pressed"), "true");
-    await viewer.getByRole("button", { name: "Close" }).click();
-    await panel.getByRole("button", { name: "Expand" }).click();
     const before = responses.length;
-    await panel.getByRole("button", { name: "Confirm", exact: true }).click();
+    await choice.click();
     await frames(2);
     assert.equal(responses.length, before + 1);
     assert.deepEqual(target ? responses.at(-1).targetIds : responses.at(-1).cardIds, [target ? "grave-target" : a.objectId]);
@@ -229,7 +224,7 @@ export async function checkArcLifecycle({ page, game, send, prompt, responses })
   update([multiple]);
   prompt("chooseAction", { options: [cast, activate] });
   await select(a.id).click();
-  const menu = page.getByRole("region", { name: "Choose an action", exact: true });
+  const menu = page.getByRole("group", { name: "Choose an action", exact: true });
   await menu.getByRole("button", { name: activate.label }).waitFor();
   assert.equal(await slot(a.id).count(), 1);
   const beforeChange = responses.length;
@@ -242,6 +237,10 @@ export async function checkArcLifecycle({ page, game, send, prompt, responses })
   update([multiple]);
   prompt("chooseAction", { options: [cast, activate] });
   await select(a.id).click();
+  await menu.waitFor();
+  await menu.getByRole("button", { name: cast.label }).press("Escape");
+  assert.equal(await select(a.id).evaluate(button => button === document.activeElement), true);
+  await select(a.id).press("Enter");
   await menu.waitFor();
   prompt("chooseAction", { options: [] });
   await menu.waitFor({ state: "detached" });

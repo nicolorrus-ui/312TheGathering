@@ -844,7 +844,7 @@ func (h *Handler) fanoutGameProjections(r *room.Room) {
 			h.fanoutRulesReview(r)
 			return
 		}
-		h.fanoutRulesProjections(r)
+		h.fanoutRulesTable(r)
 		return
 	}
 	projections, err := h.hub.GameProjections(r)

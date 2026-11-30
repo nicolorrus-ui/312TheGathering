@@ -35,6 +35,8 @@ func normalizeReorderItems(items []promptOrderItem) ([]PromptOrderItem, error) {
 				view.Oracle = ""
 			} else {
 				view.AbilityText = boundedPromptText(item.AbilityText)
+				view.SourceID = boundedPromptText(item.SourceID)
+				view.TriggerKey = boundedPromptText(item.TriggerKey)
 			}
 		}
 		result = append(result, view)

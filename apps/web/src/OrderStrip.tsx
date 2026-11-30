@@ -4,11 +4,12 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type PointerEvent, type ReactNode } from "react";
 import "./order-strip.css";
 
-type Item = { id: string; label: string; face?: ReactNode; description?: string };
-type Drag = { id: string; pointer: number; start: number; x: number; scrollStart: number; maxScroll: number; button: HTMLButtonElement; moved: boolean };
+type Item = { id: string; label: string; face?: ReactNode; description?: string; control?: ReactNode };
+type Drag = { id: string; pointer: number; start: number; startY: number; x: number; y: number; scrollStart: number; maxScroll: number; button: HTMLButtonElement; moved: boolean; destination?: HTMLElement; inserted?: Element };
 
-export function OrderStrip({ label, items, change, resolution = false, replacement = false }: {
+export function OrderStrip({ label, items, change, resolution = false, replacement = false, pile, transfer }: {
   label: string; items: Item[]; change: (ids: string[]) => void; resolution?: boolean; replacement?: boolean;
+  pile?: string; transfer?: (id: string, destination: string, index: number) => void;
 }) {
   const track = useRef<HTMLOListElement>(null);
   const drag = useRef<Drag>(undefined);
@@ -17,7 +18,7 @@ export function OrderStrip({ label, items, change, resolution = false, replaceme
   const [marker, setMarker] = useState<{ source: string; destination: number }>();
   const [status, setStatus] = useState("");
   const hint = useId();
-  useEffect(() => () => cancelAnimationFrame(frame.current), []);
+  useEffect(() => () => { cancelAnimationFrame(frame.current); if (drag.current) clearDestination(drag.current); }, []);
   useLayoutEffect(() => {
     const id = focusAfterMove.current;
     if (!id) return;
@@ -29,8 +30,8 @@ export function OrderStrip({ label, items, change, resolution = false, replaceme
     button?.scrollIntoView({ block: "nearest", inline: "nearest" });
   }, [items]);
 
-  function dropIndex(id: string, x: number) {
-    const others = Array.from(track.current!.children).filter((cell) => cell.getAttribute("data-order-id") !== id);
+  function dropIndex(id: string, x: number, row = track.current!) {
+    const others = Array.from(row.children).filter((cell) => cell.getAttribute("data-order-id") !== id);
     return others.filter((cell) => { const box = cell.getBoundingClientRect(); return x >= box.left + box.width / 2; }).length;
   }
 
@@ -45,9 +46,35 @@ export function OrderStrip({ label, items, change, resolution = false, replaceme
     setStatus(`${items[from].label}, position ${to + 1} of ${ids.length}`);
   }
 
+  function pileAt(x: number, y: number) {
+    const grid = track.current?.closest(".pile-grid");
+    return Array.from(grid?.querySelectorAll<HTMLOListElement>("[data-order-pile]") ?? []).find((row) => {
+      const r = row.getBoundingClientRect();
+      return x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
+    });
+  }
+  function clearDestination(held: Drag) {
+    held.destination?.removeAttribute("data-receiving");
+    held.inserted?.removeAttribute("data-transfer-insert");
+    held.destination = undefined;
+    held.inserted = undefined;
+  }
+
   function showDrop() {
     const held = drag.current;
     if (!held?.moved || !track.current) return;
+    const destinationPile = transfer && pileAt(held.x, held.y);
+    clearDestination(held);
+    if (destinationPile && destinationPile !== track.current) {
+      held.destination = destinationPile;
+      destinationPile.dataset.receiving = "true";
+      const index = dropIndex(held.id, held.x, destinationPile);
+      const neighbor = destinationPile.children[index] ?? destinationPile.lastElementChild;
+      if (neighbor) { held.inserted = neighbor; neighbor.setAttribute("data-transfer-insert", index < destinationPile.children.length ? "before" : "after"); }
+      held.button.style.removeProperty("transform");
+      setMarker(undefined);
+      return;
+    }
     const row = track.current.getBoundingClientRect();
     const edge = 28;
     const dx = held.x < row.left + edge ? -8 : held.x > row.right - edge ? 8 : 0;
@@ -67,7 +94,12 @@ export function OrderStrip({ label, items, change, resolution = false, replaceme
     drag.current = undefined;
     held.button.style.removeProperty("transform");
     cancelAnimationFrame(frame.current);
-    if (commit && held.moved) move(held.id, dropIndex(held.id, event.clientX));
+    clearDestination(held);
+    if (commit && held.moved) {
+      const dest = transfer && pileAt(event.clientX, event.clientY);
+      if (dest && dest !== track.current) transfer!(held.id, dest.dataset.orderPile!, dropIndex(held.id, event.clientX, dest));
+      else if (!transfer || dest === track.current) move(held.id, dropIndex(held.id, event.clientX));
+    }
     setMarker(undefined);
   }
 
@@ -75,15 +107,16 @@ export function OrderStrip({ label, items, change, resolution = false, replaceme
   return <div className="ordered-effects">
     <div className="order-direction" aria-hidden="true"><span>{replacement ? "Applies first" : resolution ? "Resolves first" : "First"}</span>
       <span>{replacement ? "Applies last" : resolution ? "Resolves last" : "Last"}</span></div>
-    <p className="order-hint" id={hint}><span className="order-announcement">{replacement ? "The leftmost effect applies first. "
-      : resolution ? "The leftmost effect resolves first. " : "The first card is on the left. "}</span>
-      Drag to reorder, or focus a card and use the left and right arrow keys.</p>
-    <ol ref={track} className="order-strip" aria-label={label} aria-describedby={hint}
+    <p className="order-hint" id={hint}><span className={resolution && !replacement ? undefined : "order-announcement"}>{replacement ? "The leftmost effect applies first. "
+      : resolution ? "The leftmost ability goes on the stack last and resolves first. " : "The first card is on the left. "}</span>
+      {pile ? "Drag within or between piles. Use arrow keys to reorder, or choose a destination." : "Drag to reorder, or focus a card and use the left and right arrow keys."}</p>
+    <ol ref={track} className="order-strip" data-order-pile={pile} aria-label={label} aria-describedby={hint}
       onPointerMove={(event) => {
         const held = drag.current;
         if (!held || held.pointer !== event.pointerId) return;
         held.x = event.clientX;
-        if (Math.abs(held.x - held.start) >= 4) held.moved = true;
+        held.y = event.clientY;
+        if (Math.abs(held.x - held.start) >= 4 || transfer && Math.abs(held.y - held.startY) >= 4) held.moved = true;
         if (held.moved) { cancelAnimationFrame(frame.current); showDrop(); }
       }}
       onPointerUp={(event) => stop(event, true)} onPointerCancel={(event) => stop(event, false)}
@@ -94,9 +127,9 @@ export function OrderStrip({ label, items, change, resolution = false, replaceme
           : marker.destination === remaining.length && remaining.at(-1)?.id === item.id ? "after" : undefined)}>
         <button type="button" aria-label={item.label} aria-description={item.description} onDragStart={(event) => event.preventDefault()}
           onPointerDown={(event) => {
-            if (items.length < 2 || !event.isPrimary || event.button !== 0 || !track.current) return;
+            if (items.length < 2 && !transfer || !event.isPrimary || event.button !== 0 || !track.current) return;
             track.current.setPointerCapture(event.pointerId);
-            drag.current = { id: item.id, pointer: event.pointerId, start: event.clientX, x: event.clientX,
+            drag.current = { id: item.id, pointer: event.pointerId, start: event.clientX, startY: event.clientY, x: event.clientX, y: event.clientY,
               scrollStart: track.current.scrollLeft, maxScroll: track.current.scrollWidth - track.current.clientWidth,
               button: event.currentTarget, moved: false };
           }} onKeyDown={(event) => {
@@ -106,6 +139,7 @@ export function OrderStrip({ label, items, change, resolution = false, replaceme
             event.preventDefault();
             move(item.id, to, true);
           }}>{item.face ?? item.label}</button>
+        {item.control}
       </li>)}
     </ol>
     <span className="order-announcement" role="status">{status}</span>

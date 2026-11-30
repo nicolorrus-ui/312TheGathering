@@ -6,6 +6,10 @@
       "name": "RulesGameSnapshot",
       "goType": "RulesGameSnapshot",
       "fields": [
+        {"name": "rawStep", "type": "string", "required": false},
+        {"name": "phase", "type": "string", "required": false},
+        {"name": "stepId", "type": "integer", "required": false, "goType": "int64"},
+        {"name": "phaseId", "type": "integer", "required": false, "goType": "int64"},
         {
           "name": "roomId",
           "type": "string",
@@ -128,6 +132,15 @@
       "name": "RulesPrompt",
       "goType": "RulesPrompt",
       "fields": [
+        {"name": "priorityActions", "type": "string", "required": false},
+        {"name": "afterOwnStackAction", "type": "boolean", "required": false},
+        {"name": "forcedResponse", "type": "object", "required": false, "ref": "RulesForcedResponse", "nullable": true},
+        {"name": "forcedCastId", "type": "string", "required": false},
+        {"name": "orderKind", "type": "string", "required": false},
+        {"name": "orderControllerSeat", "type": "integer", "required": false, "goType": "*int"},
+        {"name": "orderProfileContext", "type": "string", "required": false},
+        {"name": "orderContext", "type": "string", "required": false},
+        {"name": "orderInterchangeable", "type": "boolean", "required": false},
         {
           "name": "roomId",
           "type": "string",
@@ -167,6 +180,8 @@
         {"name": "legalNames", "type": "array", "required": false, "items": {"type": "string"}},
         {"name": "searchKind", "type": "string", "required": false},
         {"name": "revealChoice", "type": "boolean", "required": false},
+        {"name": "actionSourceId", "type": "string", "required": false},
+        {"name": "unorderedSelection", "type": "boolean", "required": false},
         {
           "name": "manaSourceId",
           "type": "string",
@@ -383,6 +398,11 @@
       "name": "RulesRespond",
       "goType": "RulesRespond",
       "fields": [
+        {
+          "name": "gameId",
+          "type": "string",
+          "required": false
+        },
         {
           "name": "peerBinding",
           "type": "string",

@@ -2981,15 +2981,32 @@ index 3b3ab418d2eb9163d68ce01eec5966830645e2ba..65025851fe9e30b15e5611886f06fc8c
          if (hasCancelled()) {
              return Maps.newHashMap();
 diff --git a/forge-gui/src/main/java/forge/gamemodes/match/input/InputSelectTargets.java b/forge-gui/src/main/java/forge/gamemodes/match/input/InputSelectTargets.java
-index c7cd805cc2a1e3ca3f542e6a711388c03a72b604..466f2b6fc70dace15ed14eb6c95764020cf853e3 100644
+index c7cd805cc2a1e3ca3f542e6a711388c03a72b604..9169b679fd9cdb19fadaa4d9e23f8f9a9151656f 100644
 --- a/forge-gui/src/main/java/forge/gamemodes/match/input/InputSelectTargets.java
 +++ b/forge-gui/src/main/java/forge/gamemodes/match/input/InputSelectTargets.java
-@@ -46,6 +46,27 @@ public final class InputSelectTargets extends InputSyncronizedBase {
+@@ -46,6 +46,44 @@ public final class InputSelectTargets extends InputSyncronizedBase {
      private boolean mustTargetFiltered;
      private static final long serialVersionUID = -1091595663541356356L;
  
 +    /** Card candidates already supplied by the native target setup. */
 +    public List<Card> getSelectableCards() { return java.util.Collections.unmodifiableList(choices); }
++
++    /** The complete native choice must end this target group with its first click. */
++    public SpellAbility singleRequiredTargetAbility() {
++        if (initialMin != 1 || initialMax != 1 || !targets.isEmpty() || !sa.getTargets().isEmpty()
++                || divisionValues != null || sa.isDividedAsYouChoose() || mustTargetFiltered
++                || sa.hasParam("MaxTotalTargetCMC") || sa.hasParam("MaxTotalTargetPower")
++                || filter != null || includesOtherZones() || sa.getSubAbility() != null
++                || sa.getRootAbility() != sa || sa.isOptionalTrigger()) return null;
++        int count = choices.size() + getSelectablePlayers().size();
++        if (count != 1) return null;
++        if (!choices.isEmpty()) {
++            Card card = choices.get(0);
++            if (!sa.canTarget(card) || !card.canBeTargetedBy(sa) || sa.isSpell() && sa.getHostCard().isAura()
++                    && card.cantBeAttachedMsg(sa.getHostCard(), sa) != null) return null;
++        }
++        return sa;
++    }
 +
 +    /** Includes all legal card zones even if no card in another zone currently matches. */
 +    public boolean includesOtherZones() {
@@ -3012,7 +3029,7 @@ index c7cd805cc2a1e3ca3f542e6a711388c03a72b604..466f2b6fc70dace15ed14eb6c9576402
      public boolean hasCancelled() { return bCancel; }
      public boolean hasPressedOk() { return bOk; }
  
-@@ -361,21 +382,7 @@ public final class InputSelectTargets extends InputSyncronizedBase {
+@@ -361,21 +399,7 @@ public final class InputSelectTargets extends InputSyncronizedBase {
              return;
          }
  

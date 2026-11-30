@@ -13,7 +13,9 @@ const mine = card("card-1", "Temple Garden", 0), theirs = card("card-2", "Temple
 mine.land = theirs.land = true;
 const bear = card("card-3", "Grizzly Bears", 1), bolt = card("card-4", "Lightning Bolt", 1);
 const grave = card("card-5", "Slitherhead", 0);
+const normalHand = ["hand-a", "hand-b", "hand-c"].map(id => card(id, "Island", 0));
 const zones = [
+  { ownerSeat: 0, zone: "hand", cards: normalHand, count: normalHand.length },
   { ownerSeat: 0, zone: "graveyard", cards: [grave], count: 1 },
   { ownerSeat: 0, zone: "battlefield", cards: [mine], count: 1 },
   { ownerSeat: 1, zone: "battlefield", cards: [theirs, bear], count: 2 },
@@ -64,12 +66,13 @@ async function exercise(touch) {
   }
   async function answer(button, fields) {
     const [[received]] = await Promise.all([once(events, "answer", { signal: AbortSignal.timeout(6000) }), select(button)]);
-    assert.deepEqual(received, { promptId, responseId: "$submit", ...fields });
+    assert.deepEqual(received, { gameId, promptId, responseId: "$submit", ...fields });
   }
   await prompt("chooseBoardTargets", { minSelections: 1, maxSelections: 1, cancellable: true,
     targets: [target(mine, "target:0"), target(theirs, "target:1")] }, true);
   assert.equal(await table(bear).getAttribute("data-actionable"), "false");
-  await answer(table(theirs), { targetIds: ["target:1"] });
+  await select(table(theirs));
+  await answer(dock.getByRole("button", { name: "Confirm" }), { targetIds: ["target:1"] });
 
   await prompt("chooseBoardTargets", { minSelections: 0, maxSelections: 1, targets: [target(bear, "target:0")] }, true);
   await answer(dock.getByRole("button", { name: "Skip" }), { targetIds: [] });
@@ -93,28 +96,64 @@ async function exercise(touch) {
   await select(table(mine)); await select(table(bear));
   await answer(confirm, { cardIds: [theirs.id, bear.id] });
 
-  for (const cards of [[bear, bolt], [bear]]) {
-    await prompt("chooseCards", { includesOtherZones: true, minCardSelections: 0, maxCardSelections: 1, cards: cards.map(candidate) }, false);
-    await select(panel.getByRole("button", { name: bear.identity.name, exact: true }));
-    await answer(panel.getByRole("button", { name: "Confirm" }), { cardIds: [bear.id] });
-  }
+  await prompt("chooseCards", { includesOtherZones: true, minCardSelections: 0, maxCardSelections: 1, cards: [bear, bolt].map(candidate) }, true);
+  await select(table(bear));
+  await answer(dock.getByRole("button", { name: "Confirm" }), { cardIds: [bear.id] });
+  await prompt("chooseCards", { includesOtherZones: true, minCardSelections: 0, maxCardSelections: 1, cards: [candidate(bear)] }, false);
+  await select(panel.getByRole("button", { name: bear.identity.name, exact: true }));
+  await answer(panel.getByRole("button", { name: "Confirm" }), { cardIds: [bear.id] });
   const player = { kind: "player", responseId: "target:1", seat: 1, label: "Bob · Seat 2" };
-  await prompt("chooseBoardTargets", { minSelections: 1, maxSelections: 1, targets: [target(bear, "target:0"), player] }, false);
-  await select(panel.getByRole("button", { name: player.label }));
-  await answer(panel.getByRole("button", { name: "Confirm" }), { targetIds: [player.responseId] });
-  // A projected card still accepts Forge target and cost selections in its original zone.
+  await prompt("chooseBoardTargets", { minSelections: 1, maxSelections: 1, targets: [target(bear, "target:0"), player] }, true);
+  await select(page.getByRole("button", {name: "Target Bob"}));
+  await answer(dock.getByRole("button", { name: "Confirm" }), { targetIds: [player.responseId] });
+
+  // The permission projection never becomes a target or cost selection.
   for (const isCost of [false, true]) {
     const fields = isCost ? { includesOtherZones: true, minCardSelections: 1, maxCardSelections: 1, cards: [candidate(grave)] }
       : { minSelections: 1, maxSelections: 1, targets: [target(grave, "target:grave")] };
-    await prompt(isCost ? "chooseCards" : "chooseBoardTargets", fields, false);
-    await select(panel.getByRole("button", { name: "Minimize" }));
+    await prompt(isCost ? "chooseCards" : "chooseBoardTargets", fields, true);
+    assert.equal(await page.locator('.own-hand [data-card-id="card-5"]').getAttribute("data-actionable"), "false");
     await select(page.locator('.zone-button[data-motion-zone="graveyard"][data-seat="0"]'));
     const viewer = page.getByRole("region", { name: "Zone contents" });
-    await select(viewer.getByRole("button", { name: grave.identity.name, exact: true }));
-    await select(viewer.getByRole("button", { name: "Close" }));
-    await select(panel.getByRole("button", { name: "Expand" }));
-    await answer(panel.getByRole("button", { name: "Confirm" }), isCost ? { cardIds: [grave.id] } : { targetIds: ["target:grave"] });
+    await answer(viewer.getByRole("button", { name: grave.identity.name, exact: true }), isCost ? { cardIds: [grave.id] } : { targetIds: ["target:grave"] });
   }
+  await prompt("chooseCards", { minCardSelections: 0, maxCardSelections: 3, unorderedSelection: true, cards: normalHand.map(candidate) }, true);
+  const hand = (id) => page.locator(`.own-hand button[data-card-id="${id}"]`);
+  assert.equal(await hand(grave.id).getAttribute("data-choice-id"), null);
+  await select(hand("hand-a"));
+  if (!touch) {
+    await hand("hand-c").click({ modifiers: ["Shift"] });
+    assert.equal(await hand("hand-b").getAttribute("aria-pressed"), "true");
+    await hand("hand-b").click({ modifiers: ["Control"] });
+  } else await select(hand("hand-c"));
+  await answer(dock.getByRole("button", {name: "Confirm"}), {cardIds: ["hand-a", "hand-c"]});
+
+  if (!touch) {
+    await prompt("chooseCards", { minCardSelections: 0, maxCardSelections: 3, unorderedSelection: true,
+      cards: [mine, theirs, bear].map(candidate) }, true);
+    const field = page.locator(".battlefield.away");
+    const start = await field.evaluate(el => {
+      const r = el.getBoundingClientRect();
+      for (let y=r.top+2; y<r.bottom; y+=3) for (let x=r.left+2; x<r.right; x+=5) {
+        const hit=document.elementFromPoint(x,y);
+        if (el.contains(hit) && !hit.closest("button")) return {x,y};
+      }
+    });
+    const rect = await table(theirs).boundingBox();
+    await page.mouse.move(start.x,start.y); await page.mouse.down();
+    await page.mouse.move(rect.x + rect.width/2,rect.y + rect.height/2,{steps:5}); await page.mouse.up();
+    assert.equal(await table(theirs).getAttribute("aria-pressed"), "true");
+    await dock.getByRole("button", { name: "Clear", exact: true }).click();
+    assert.equal(await table(theirs).getAttribute("aria-pressed"), "false");
+    await answer(dock.getByRole("button", {name: "Confirm"}), {cardIds: []});
+  }
+  await prompt("chooseBlockers", { combatSources: [{ label: mine.identity.name, responseId: "source:0", objectId: mine.id,
+    maxAssignments: 1, validTargetIds: ["attacker:0"] }], combatTargets: [{ responseId: "attacker:0", objectId: bear.id, label: bear.identity.name,
+      kind: "attacker", minAssignments: 1, maxAssignments: 1 }] }, true);
+  await select(table(mine));
+  assert.equal(await table(bear).getAttribute("data-actionable"), "true");
+  await select(table(bear));
+  await answer(dock.getByRole("button", { name: "Confirm blocks" }), { assignments: [{ sourceId: "source:0", targetId: "attacker:0" }] });
   assert.deepEqual(errors, []);
   await page.close();
 }

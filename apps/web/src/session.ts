@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { DecisionChannel } from "./decisionChannel";
 import { protocol, type Envelope, type GameMetadata, type LimitedSnapshot, type Prompt, type Response, type Room, type RulesCrashReport, type ServerError, type Snapshot, type Tournament, type Welcome } from "./protocol";
 
 export const identityStorage = "hexproof-club.identity.v1";
@@ -10,7 +11,7 @@ type Connection = "idle" | "connecting" | "online" | "offline";
 type SessionState = { connection: Connection; welcome?: Welcome; seat?: number; room?: Room;
   resuming?: boolean; pendingReady?: string;
   game?: Snapshot; prompt?: Prompt; metadata?: GameMetadata; error?: string; crash?: RulesCrashReport;
-  dismissedCrashId?: string; awaiting?: number; tournament?: Tournament; limited?: LimitedSnapshot;
+  dismissedCrashId?: string; awaiting?: number; rejectedPrompt?: number; tournament?: Tournament; limited?: LimitedSnapshot;
   pendingPick?: string; limitedReply?: { id: string; ok: boolean } };
 const initialState: SessionState = { connection: "idle" };
 const rotatedIdentity = (identity: Identity, token: string, roomId?: string) => ({ name: identity.name, resumeToken: token, roomId });
@@ -41,7 +42,8 @@ export function useSession() {
   const deckRequests = useRef(new Set<string>());
   const tournamentRole = useRef<{ id: string; role: string } | undefined>(undefined);
   const enteringEvent = useRef<{ request: string; id: string; credential?: string } | undefined>(undefined);
-  const inFlightDecision = useRef<{ request: string; promptId: number } | null>(null);
+  const channel = useRef(new DecisionChannel());
+  const currentRoom = useRef<string>(undefined);
 
   const remember = useCallback((value: Identity | null) => {
     const previous = latestIdentity.current;
@@ -82,10 +84,11 @@ export function useSession() {
     let retry: ReturnType<typeof setTimeout>;
     let delay = 500;
     let refused = false;
-    let current: WebSocket;
+    let activeSocket: WebSocket;
     function connect() {
       const scheme = location.protocol === "https:" ? "wss" : "ws";
-      current = new WebSocket(`${scheme}://${location.host}/ws`);
+      const current = new WebSocket(`${scheme}://${location.host}/ws`);
+      activeSocket = current;
       socket.current = current;
       setState((previous) => ({ ...previous, connection: "connecting",
         resuming: Boolean(latestIdentity.current?.roomId) }));
@@ -112,7 +115,8 @@ export function useSession() {
             }
             delay = 500;
             remember(rotatedIdentity(value, welcome.resumeToken, welcome.roomId));
-            inFlightDecision.current = null;
+            if (!welcome.resumed) channel.current.close();
+            currentRoom.current = welcome.roomId;
             pickRequest.current = undefined;
             deckRequests.current.clear();
             enteringEvent.current = undefined;
@@ -189,12 +193,15 @@ export function useSession() {
           case "room.joined": {
             const joined = payload as { roomId: string; hostSeat?: number; seat?: number };
             const value = latestIdentity.current!;
+            currentRoom.current = joined.roomId;
             remember({ ...value, roomId: joined.roomId });
             setState((previous) => ({ ...previous, seat: joined.hostSeat ?? joined.seat, error: undefined }));
             break;
           }
           case "room.snapshot": {
             const room = payload as Room;
+            currentRoom.current = room.roomId;
+            if (room.phase === "waiting") channel.current.close();
             setState((previous) => ({ ...previous, room,
               ...(room.phase === "waiting" ? { game: undefined, prompt: undefined, metadata: undefined } : {}) }));
             break;
@@ -207,32 +214,38 @@ export function useSession() {
             setState((previous) => ({ ...previous, pendingReady: undefined, error: undefined }));
             break;
           case "game.returned_to_room":
-            inFlightDecision.current = null;
+            channel.current.close();
             setState((previous) => ({ ...previous, game: undefined, prompt: undefined, metadata: undefined, awaiting: undefined }));
             break;
           case "room.left":
           case "room.disbanded":
           case "room.kicked":
+            currentRoom.current = undefined;
             remember({ ...latestIdentity.current!, roomId: undefined });
-            inFlightDecision.current = null;
+            channel.current.close();
             setState((previous) => ({ connection: previous.connection, welcome: previous.welcome, tournament: previous.tournament, limited: previous.limited }));
             break;
           case "rules.snapshot": {
             const game = payload as Snapshot;
-            setState((previous) => ({ ...previous, game,
-              prompt: game.gameOver || previous.prompt?.gameId !== game.gameId || game.promptFollows ? undefined : previous.prompt }));
+            if (currentRoom.current !== game.roomId || !channel.current.snapshot(game, envelope.seq)) break;
+            const prompt = channel.current.prompt;
+            // A paired read-only refresh of the same decision must not unmount
+            // its form and discard the player's unsubmitted input.
+            setState(previous => game.promptFollows && envelope.seq !== undefined && previous.game?.gameId === game.gameId
+              ? previous : { ...previous, game, prompt });
             break;
           }
           case "rules.prompt": {
             const prompt = payload as Prompt;
-            if (inFlightDecision.current?.promptId !== prompt.promptId || !prompt.pending) inFlightDecision.current = null;
-            setState((previous) => ({ ...previous, prompt: prompt.pending ? prompt : undefined }));
+            const decisions = channel.current;
+            if (!decisions.publish(prompt, envelope.seq)) break;
+            const update = { game: decisions.game, prompt: decisions.prompt, awaiting: decisions.inFlight?.prompt.promptId,
+              rejectedPrompt: decisions.rejected };
+            setState((previous) => ({ ...previous, ...update }));
             break;
           }
           case "rules.responded":
-            if (envelope.id === inFlightDecision.current?.request) {
-              setState((previous) => ({ ...previous, awaiting: inFlightDecision.current?.promptId }));
-            }
+            // Keep the gate locked until the next authoritative publication.
             break;
           case "game.snapshot":
             setState((previous) => ({ ...previous, metadata: payload as GameMetadata }));
@@ -255,8 +268,8 @@ export function useSession() {
               break;
             }
             refused = envelope.id === hello;
-            const failedDecision = envelope.id === inFlightDecision.current?.request;
-            if (failedDecision) inFlightDecision.current = null;
+            const failedDecision = channel.current.reject(envelope.id);
+            const rejectedPrompt = channel.current.rejected;
             if (pickRequest.current && pickRequest.current.id === envelope.id) {
               pickRequest.current = undefined;
               setState((previous) => ({ ...previous, pendingPick: undefined }));
@@ -278,14 +291,15 @@ export function useSession() {
             }
             setState((previous) => ({ ...previous, error: describeError(error),
               pendingReady: envelope.id === previous.pendingReady ? undefined : previous.pendingReady,
-              awaiting: failedDecision ? undefined : previous.awaiting }));
+              rejectedPrompt, awaiting: failedDecision ? undefined : previous.awaiting }));
             break;
           }
         }
       };
       current.onclose = () => {
-        if (closing) return;
-        setState((previous) => ({ ...previous, connection: "offline" }));
+        if (closing || socket.current !== current) return;
+        channel.current.disconnect();
+        setState((previous) => ({ ...previous, connection: "offline", prompt: undefined, awaiting: undefined, rejectedPrompt: undefined }));
         if (refused) return;
         retry = setTimeout(connect, delay);
         delay = Math.min(delay * 2, 4000);
@@ -295,8 +309,9 @@ export function useSession() {
     return () => {
       closing = true;
       clearTimeout(retry);
+      channel.current.close();
       socket.current = null;
-      current?.close();
+      activeSocket?.close();
     };
   }, [identity, remember, send, enterTournament]);
 
@@ -318,13 +333,11 @@ export function useSession() {
     if (request) setState((previous) => ({ ...previous, pendingReady: request, error: undefined }));
   }
 
-  function answer(prompt: Prompt, response: Response) {
-    if (inFlightDecision.current?.promptId === prompt.promptId) return;
-    const request = send("rules.respond", { promptId: prompt.promptId, ...response });
-    if (!request) return;
-    inFlightDecision.current = { request, promptId: prompt.promptId };
+  const answer = useCallback((prompt: Prompt, response: Response, automatic = false) => {
+    if (!channel.current.answer(prompt, response, automatic, (payload) => send("rules.respond", payload))) return false;
     setState((previous) => ({ ...previous, awaiting: prompt.promptId, error: undefined }));
-  }
+    return true;
+  }, [send]);
 
   return { ...state, identity: identity?.name, enter, forget, send, setReady, answer, enterTournament,
     clearCrash: () => setState((previous) => ({ ...previous, crash: undefined, dismissedCrashId: previous.crash?.reportId })),

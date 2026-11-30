@@ -66,10 +66,10 @@ export async function checkStackPriority({ seats, watch, until, button, zone, ac
   }
   const opponentWindows = new Set();
   let actor, stage = "waiting", heldOwnSpell = false, choseTarget = false, flights;
-  let opponentResponded = false, receivedResponse = false, activatedObject;
+  let opponentResponded = false, receivedResponse = false, activatedObject, startAt, sawTrigger, sawReturningAbility;
   for (let turns = 0; turns < 180; turns++) {
     const peer = await until(() => seats.find(p => p.game && p.prompt?.pending &&
-      p.prompt.gameId === p.game.gameId && !p.handled.has(p.prompt.promptId)), "next priority test input");
+      p.prompt.gameId === p.game.gameId && !p.handled.has(p.prompt.promptId) && !p.responses.some(r => r.promptId === p.prompt.promptId)), "next priority test input");
     const q = peer.prompt;
     peer.handled.add(q.promptId);
     const top = peer.game.stack[0];
@@ -83,13 +83,12 @@ export async function checkStackPriority({ seats, watch, until, button, zone, ac
     } else if (q.kind === "chooseBoardTargets" && stage === "activation") {
       assert.equal(peer, actor);
       await button(peer, "Target " + seats.find(p => p !== actor).name).click();
-      const confirm = peer.page.locator(".decision").getByRole("button", { name: "Confirm", exact: true });
-      if (await confirm.isVisible()) await confirm.click();
+      await button(peer, "Confirm").click();
       choseTarget = true;
     } else if (q.kind === "chooseAttackers") {
       await button(peer, "No Attack").click();
     } else if (q.kind === "chooseBlockers") {
-      await button(peer, "Confirm").click();
+      await peer.page.getByRole("button", { name: /^(No blocks|Confirm)$/ }).click();
     } else if (q.kind === "payManaCost") {
       await peer.page.getByRole("button", { name: /^(Auto Pay|Confirm payment)$/ }).first().click();
     } else if (q.kind === "chooseAction") {
@@ -102,13 +101,18 @@ export async function checkStackPriority({ seats, watch, until, button, zone, ac
       if (top) {
         assert.equal(top.controllerSeat, actor.seat);
         if (peer === actor) {
-          assert.equal(stage, "heldSpell", "hold-off seat received another decision on its own " + stage);
-          heldOwnSpell = true;
+          if (stage === "heldSpell") heldOwnSpell = true;
+          else if (q.afterOwnStackAction) {
+            await until(() => peer.responses.some(r => r.promptId === q.promptId && r.responseId === "$pass"), "one automatic response to own spell or activation");
+            continue;
+          } else if (stage === "enters") sawTrigger = true;
+          else if (stage === "activation" && receivedResponse) sawReturningAbility = true;
+          else assert.fail("Unexpected second manual priority on " + stage);
         } else {
           opponentWindows.add(stage);
           if (stage !== "heldSpell") {
             assert.equal(await hold(actor).getAttribute("aria-checked"), "false");
-            assert.equal(await button(actor, "Pass priority").count(), 0, "no pass button while yielding own stack");
+            assert.equal(await button(actor, "Pass priority").and(actor.page.locator(":enabled")).count(), 0, "only the acting seat may pass");
           }
           if (stage === "enters") {
             assert.equal(top.identity?.name, garden);
@@ -137,6 +141,7 @@ export async function checkStackPriority({ seats, watch, until, button, zone, ac
           assert(heldOwnSpell, "Hold permits responding to your own spell");
           await peer.page.keyboard.press("Control");
           await until(async () => await hold(peer).getAttribute("aria-checked") === "false", "Ctrl toggles Hold");
+          startAt = actor.priorityHistory.length;
           stage = "enters";
           await active(peer, hand(peer), garden).click();
           continue;
@@ -155,11 +160,16 @@ export async function checkStackPriority({ seats, watch, until, button, zone, ac
           continue;
         }
         if (stage === "activation") {
+          const automatic = actor.priorityHistory.slice(startAt).filter(h => h.afterOwn);
+          assert.equal(automatic.length, 2, "exactly one self-initiated priority each for the cast and activation");
+          assert.equal(new Set(automatic.map(h => h.topId)).size, 2);
+          for (const h of automatic) assert(actor.responses.some(r => r.promptId === h.id && r.responseId === "$pass"));
+          assert(sawTrigger && sawReturningAbility, "the trigger and the ability after a response retain ordinary priority");
           assert(choseTarget, "the activated ability asked for a target");
           assert(receivedResponse, "the hold-off seat received priority on the opponent's response");
           assert(zone(peer, "graveyard").some(c => c.identity?.name === bauble), "the sacrifice was paid");
           assert.deepEqual(viewers.flatMap(p => p.errors), []);
-          console.log("PASS real held spell, automatic own spell/ETB/activation passes, opponent decisions, mandatory target and source-to-stack animation", flights);
+          console.log("PASS real held spell, one automatic pass after own spell and activation, retained ETB and returned ability priority, opponent decisions, mandatory target and source-to-stack animation", flights);
           return;
         }
       }
@@ -179,7 +189,8 @@ export async function checkAutoResolution({ seats, watch, until, button, zone, a
   for (const peer of seats) {
     const hold = peer.page.getByRole("switch", { name: "Hold priority" });
     await hold.waitFor();
-    await peer.page.getByRole("button", { name: "Opponent's turn · First main stop", exact: true }).click();
+    const stop = peer.page.getByRole("button", { name: "Opponent's turn · First main stop", exact: true });
+    if (await stop.getAttribute("aria-pressed") === "true") await stop.click();
     await peer.page.keyboard.press("Control");
     await until(async () => await hold.getAttribute("aria-checked") === "false", "Ctrl disables Hold");
   }
@@ -195,8 +206,15 @@ export async function checkAutoResolution({ seats, watch, until, button, zone, a
       await active(peer, hand(peer), "Khalni Garden").click();
       await until(() => zone(peer, "battlefield").some(c => c.identity?.name === "Plant"),
         "Garden trigger resolves without another decision", 15000);
-      for (const [seat, p] of seats.entries())
-        assert.equal(p.responses.length - counts[seat], Number(p === peer), "only the land play needed an input");
+      for (const [seat, p] of seats.entries()) {
+        const sent = p.responses.slice(counts[seat]);
+        const actions = sent.filter(r => r.responseId !== "$pass");
+        assert.equal(actions.length, Number(p === peer), "only the land play needed a manual action");
+        for (const r of sent.filter(r => r.responseId === "$pass")) {
+          assert(p.priorityHistory.some(h => h.id === r.promptId && ["none", "manaOnly"].includes(h.actions)),
+            "the client passed only a native no-action or mana-only priority");
+        }
+      }
       const sourceId = zone(peer, "battlefield").find(c => c.identity?.name === "Khalni Garden").id;
       for (const p of viewers) {
         await p.page.waitForFunction(id => window.stackFlights.some(f => f.permanents[id]), sourceId, { timeout: 6000 });
@@ -204,8 +222,11 @@ export async function checkAutoResolution({ seats, watch, until, button, zone, a
       assert.deepEqual(viewers.flatMap(p => p.errors), []);
       console.log("PASS real ETB source-to-stack animation and resolution with both seats automatically passing");
       return;
-    } else if (q.kind === "chooseAction") await button(peer, "Pass priority").click();
-    else throw Error("Unexpected automatic resolution test input " + q.kind);
+    } else if (q.kind === "chooseAction") {
+      if (["none", "manaOnly"].includes(q.priorityActions)) {
+        await until(() => peer.responses.some(r => r.promptId === q.promptId), "ordinary delegated priority");
+      } else await button(peer, "Pass priority").click();
+    } else throw Error("Unexpected automatic resolution test input " + q.kind);
   }
   throw Error("Did not reach the first main phase");
 }

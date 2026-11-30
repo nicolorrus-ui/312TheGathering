@@ -6,6 +6,10 @@
     "gameId": "ABCDEF-1",
     "turn": 1,
     "step": "declare_blockers",
+    "rawStep": "combatDeclareBlockers",
+    "phase": "combat",
+    "stepId": 7,
+    "phaseId": 3,
     "activeSeat": 0,
     "prioritySeat": 0,
     "players": [

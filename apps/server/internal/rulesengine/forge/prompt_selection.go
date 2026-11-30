@@ -17,7 +17,7 @@ func normalizePromptCards(handCardIDs []string, cards []promptCard,
 		required < 0 || required > len(handCardIDs) {
 		return nil, errors.New("Forge card-selection prompt has invalid bounds")
 	}
-	identities := make(map[string]promptCardIdentity, len(cards))
+	identities := make(map[string]promptCard, len(cards))
 	for _, card := range cards {
 		if strings.TrimSpace(card.ID) == "" || len(card.ID) > maxPromptText {
 			return nil, errors.New("Forge card-selection prompt has an invalid card id")
@@ -25,12 +25,12 @@ func normalizePromptCards(handCardIDs []string, cards []promptCard,
 		if _, exists := identities[card.ID]; exists {
 			return nil, errors.New("Forge card-selection prompt contains duplicate cards")
 		}
-		identities[card.ID] = card.Identity
+		identities[card.ID] = card
 	}
 	result := make([]PromptCard, 0, len(handCardIDs))
 	seen := make(map[string]struct{}, len(handCardIDs))
 	for _, cardID := range handCardIDs {
-		identity, exists := identities[cardID]
+		card, exists := identities[cardID]
 		if !exists || strings.TrimSpace(cardID) == "" {
 			return nil, errors.New("Forge card-selection prompt is missing a hand identity")
 		}
@@ -38,7 +38,9 @@ func normalizePromptCards(handCardIDs []string, cards []promptCard,
 			return nil, errors.New("Forge card-selection prompt repeats a hand card")
 		}
 		seen[cardID] = struct{}{}
-		result = append(result, promptCardView(promptCard{ID: cardID, Identity: identity}))
+		// Every listed London mulligan hand card is selectable.
+		card.Selected, card.ReadOnly = false, false
+		result = append(result, promptCardView(card))
 	}
 	return result, nil
 }
@@ -99,12 +101,31 @@ func (raw promptCardIdentity) view() CardIdentityView {
 
 func promptCardView(card promptCard) PromptCard {
 	identity := card.Identity.view()
-	return PromptCard{
+	view := PromptCard{
 		ID: card.ID, Name: identity.Name, SetCode: identity.SetCode,
 		CollectorNumber: identity.CardNumber, Token: identity.Token,
 		Selected: card.Selected,
 		ReadOnly: card.ReadOnly,
 	}
+	if identity.Name != faceDownPromptCard {
+		view.TypeLine = boundedPromptText(card.TypeLine)
+		if card.ManaValue != nil && *card.ManaValue >= 0 {
+			view.ManaValue = card.ManaValue
+		}
+		if card.Colors != nil && len(*card.Colors) <= 5 {
+			valid := true
+			for _, color := range *card.Colors {
+				if len(color) != 1 || !strings.Contains("WUBRG", color) {
+					valid = false
+					break
+				}
+			}
+			if valid {
+				view.Colors = card.Colors
+			}
+		}
+	}
+	return view
 }
 
 func cardSelectionRangeDetail(minimum, maximum int) string {

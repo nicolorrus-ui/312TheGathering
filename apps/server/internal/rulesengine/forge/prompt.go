@@ -20,10 +20,11 @@ const (
 // PromptOption is a Hexproof-owned presentation choice. ResponseID is stable
 // only for the lifetime of one prompt and never contains an upstream action id.
 type PromptOption struct {
-	ResponseID string
-	Kind       string
-	Label      string
-	CardID     string
+	ManaAbility bool
+	ResponseID  string
+	Kind        string
+	Label       string
+	CardID      string
 }
 
 // PromptChoice is one countable scalar choice. Value is server-private and is
@@ -51,6 +52,9 @@ type PromptCard struct {
 	Token           bool
 	Selected        bool
 	ReadOnly        bool
+	TypeLine        string
+	Colors          *[]string
+	ManaValue       *int
 }
 
 // PromptScryPile is one ordered destination pile submitted with opaque card
@@ -64,14 +68,15 @@ type PromptScryPile struct {
 // description remain server-private; the deciding client receives ResponseID
 // plus only the bounded presentation fields Forge supplied for this choice.
 type PromptOrderItem struct {
-	ResponseID      string
-	ID              string
-	Name            string
-	SetCode         string
-	CollectorNumber string
-	Token           bool
-	Oracle          string
-	AbilityText     string
+	SourceID, TriggerKey string
+	ResponseID           string
+	ID                   string
+	Name                 string
+	SetCode              string
+	CollectorNumber      string
+	Token                bool
+	Oracle               string
+	AbilityText          string
 }
 
 // PromptTarget keeps the upstream target id private while assigning a
@@ -144,6 +149,16 @@ type PromptDamageAssignment struct {
 
 // PromptView is the normalized, privacy-safe subset of one Forge prompt.
 type PromptView struct {
+	PriorityActions      string
+	ForcedSelection      string
+	ForcedCastID         string
+	OrderKind            string
+	OrderContext         string
+	OrderProfileContext  string
+	OrderOwnerID         string
+	OrderInterchangeable bool
+	ActionSourceID       string
+	UnorderedSelection   bool
 	LegalNames           []string
 	SearchKind           string
 	PromptID             int64
@@ -212,6 +227,16 @@ type promptEnvelope struct {
 }
 
 type promptInput struct {
+	OrderProfileContext     string                         `json:"orderProfileContext"`
+	PriorityActions         string                         `json:"priorityActions,omitempty"`
+	ForcedSelection         string                         `json:"forcedSelection,omitempty"`
+	ForcedCastID            string                         `json:"forcedCastId,omitempty"`
+	OrderKind               string                         `json:"orderKind,omitempty"`
+	OrderContext            string                         `json:"orderContext,omitempty"`
+	OrderOwnerID            string                         `json:"orderOwnerId,omitempty"`
+	OrderInterchangeable    bool                           `json:"orderInterchangeable,omitempty"`
+	ActionSourceID          string                         `json:"actionSourceId"`
+	UnorderedSelection      bool                           `json:"unorderedSelection"`
 	LegalNames              []string                       `json:"legalNames"`
 	SearchKind              string                         `json:"searchKind"`
 	Type                    string                         `json:"type"`
@@ -294,6 +319,7 @@ type promptPresentation struct {
 }
 
 type promptAction struct {
+	ManaAbility bool   `json:"manaAbility,omitempty"`
 	ID          string `json:"id"`
 	Type        string `json:"type"`
 	CardID      string `json:"cardId"`
@@ -303,10 +329,13 @@ type promptAction struct {
 }
 
 type promptCard struct {
-	ID       string             `json:"id"`
-	Identity promptCardIdentity `json:"identity"`
-	Selected bool               `json:"selected,omitempty"`
-	ReadOnly bool               `json:"readOnly,omitempty"`
+	TypeLine  string             `json:"typeLine"`
+	Colors    *[]string          `json:"colors"`
+	ManaValue *int               `json:"manaValue"`
+	ID        string             `json:"id"`
+	Identity  promptCardIdentity `json:"identity"`
+	Selected  bool               `json:"selected,omitempty"`
+	ReadOnly  bool               `json:"readOnly,omitempty"`
 }
 
 type promptCardIdentity struct {
@@ -317,6 +346,8 @@ type promptCardIdentity struct {
 }
 
 type promptOrderItem struct {
+	SourceID    string      `json:"sourceId,omitempty"`
+	TriggerKey  string      `json:"triggerKey,omitempty"`
 	ID          string      `json:"id"`
 	Card        *promptCard `json:"card"`
 	Oracle      string      `json:"oracle"`
@@ -394,6 +425,7 @@ func NormalizePrompt(raw json.RawMessage) (PromptView, error) {
 		view.Supported = true
 		view.AutoPassEligible = input.AutoPassEligible != nil && *input.AutoPassEligible
 		view.AfterOwnStackAction = input.AfterOwnStackAction
+		view.PriorityActions = priorityActionClass(input)
 		if view.Title == "" {
 			view.Title = "Choose an action"
 		}
@@ -428,6 +460,7 @@ func NormalizePrompt(raw json.RawMessage) (PromptView, error) {
 	case "chooseCards":
 		view.RevealChoice = input.RevealChoice
 		view.IncludesOtherZones = input.IncludesOtherZones
+		view.UnorderedSelection = input.UnorderedSelection
 		view.Supported = true
 		view.Cancellable = input.Cancellable
 		view.Title = firstPromptText(view.Title, "Choose cards")
@@ -445,6 +478,20 @@ func NormalizePrompt(raw json.RawMessage) (PromptView, error) {
 	case "reorder":
 		view.Supported = true
 		view.ReplacementOrder = input.ReplacementOrder
+		switch {
+		case input.ReplacementOrder:
+			view.OrderKind = "replacement"
+		case input.OrderKind == "zone":
+			view.OrderKind = "zone"
+		case input.OrderKind == "triggers":
+			view.OrderKind = "triggers"
+			view.OrderOwnerID = boundedPromptText(input.OrderOwnerID)
+			view.OrderContext = boundedPromptText(input.OrderContext)
+			view.OrderProfileContext = boundedPromptText(input.OrderProfileContext)
+			view.OrderInterchangeable = input.OrderInterchangeable
+		default:
+			view.OrderKind = "generic"
+		}
 		view.Title = firstPromptText(view.Title, "Choose an order")
 		view.OrderItems, err = normalizeReorderItems(input.Items)
 		if view.Detail == "" {
@@ -456,6 +503,7 @@ func NormalizePrompt(raw json.RawMessage) (PromptView, error) {
 		view.Cards, view.ScryDestinations, err = normalizeScry(input)
 	case "chooseBoardTargets":
 		view.IncludesOtherZones = input.IncludesOtherZones
+		view.UnorderedSelection = input.UnorderedSelection
 		view.Supported = true
 		if view.Title == "" {
 			view.Title = "Choose targets"
@@ -530,6 +578,7 @@ func NormalizePrompt(raw json.RawMessage) (PromptView, error) {
 		view.Choices, view.ChoiceMinimum, view.ChoiceMaximum, err = normalizeSelection(input)
 		if err == nil {
 			view.ManaSourceID = applyManaChoiceHints(input, view.Choices)
+			view.ActionSourceID = singleChoiceSource(input.ActionSourceID, input, view.Choices)
 		}
 	case "payManaCost":
 		view.Supported = true
@@ -566,6 +615,10 @@ func NormalizePrompt(raw json.RawMessage) (PromptView, error) {
 	}
 	if err != nil {
 		return PromptView{}, err
+	}
+	if input.ForcedSelection != "" {
+		view.ForcedSelection = input.ForcedSelection
+		view.ForcedCastID = boundedPromptText(input.ForcedCastID)
 	}
 	return view, nil
 }
@@ -790,6 +843,31 @@ func decodePrompt(raw json.RawMessage) (promptEnvelope, promptInput, int, error)
 	return envelope, input, playerIndex, nil
 }
 
+// Missing evidence on older adapters leaves automation disabled. An affirmative
+// hint must agree with every non-pass option in the same native prompt.
+func priorityActionClass(input promptInput) string {
+	switch input.PriorityActions {
+	case "":
+		return ""
+	case "other":
+		return "other"
+	case "none":
+		if input.Actions != nil && len(input.Actions) == 0 {
+			return "none"
+		}
+	case "manaOnly":
+		if len(input.Actions) != 0 {
+			for _, action := range input.Actions {
+				if action.Type != "activateAbility" || !action.ManaAbility {
+					return "unknown"
+				}
+			}
+			return "manaOnly"
+		}
+	}
+	return "unknown"
+}
+
 func normalizeActions(actions []promptAction) ([]PromptOption, error) {
 	if len(actions) > maxPromptOptions {
 		return nil, errors.New("Forge prompt has too many actions")
@@ -816,7 +894,7 @@ func normalizeActions(actions []promptAction) ([]PromptOption, error) {
 		}
 		result = append(result, PromptOption{
 			ResponseID: "action:" + strconv.Itoa(index), Kind: boundedPromptText(action.Type),
-			Label: label, CardID: boundedPromptText(action.CardID),
+			Label: label, CardID: boundedPromptText(action.CardID), ManaAbility: action.Type == "activateAbility" && action.ManaAbility,
 		})
 	}
 	return result, nil

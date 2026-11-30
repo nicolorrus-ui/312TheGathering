@@ -225,3 +225,20 @@ func TestManaSelectionUsesThePublishedChoiceIDs(t *testing.T) {
 		}
 	}
 }
+
+func TestPrivatePromptPickerHints(t *testing.T) {
+	raw := []byte(`{"promptId":42,"decidingPlayerId":"player-0","input":{"type":"chooseCards","min":0,"max":2,"unorderedSelection":true,"cards":[
+		{"id":"shown","identity":{"name":"Forest"},"typeLine":"Basic Land — Forest","colors":[],"manaValue":0},
+		{"id":"hidden","identity":{"name":"Face-down card"},"typeLine":"Private","colors":["R"],"manaValue":7}]}}`)
+	view, err := NormalizePrompt(raw)
+	if err != nil || !view.UnorderedSelection || len(view.Cards) != 2 {
+		t.Fatalf("private card selection: %+v, %v", view, err)
+	}
+	known, hidden := view.Cards[0], view.Cards[1]
+	if known.TypeLine != "Basic Land — Forest" || known.Colors == nil || len(*known.Colors) != 0 || known.ManaValue == nil || *known.ManaValue != 0 {
+		t.Fatalf("lost zero and colorless hints: %+v", known)
+	}
+	if hidden.TypeLine != "" || hidden.Colors != nil || hidden.ManaValue != nil {
+		t.Fatalf("concealed face leaked filter fields: %+v", hidden)
+	}
+}

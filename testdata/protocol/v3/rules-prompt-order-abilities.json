@@ -6,6 +6,8 @@
     "pending": true,
     "promptId": 92,
     "kind": "reorder",
+    "orderKind": "triggers",
+    "orderControllerSeat": 0,
     "supported": true,
     "title": "Order triggered abilities",
     "detail": "",

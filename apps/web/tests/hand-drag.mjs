@@ -153,7 +153,7 @@ try {
   async function answer(action, expected) {
     const count = responses.length;
     const [[reply]] = await Promise.all([once(events, "answer", { signal: AbortSignal.timeout(5000) }), action()]);
-    assert.deepEqual(reply, { promptId, ...expected });
+    assert.deepEqual(reply, { gameId, promptId, ...expected });
     await frame(); await frame();
     assert.equal(responses.length, count + 1, "a gesture sent a second decision");
   }

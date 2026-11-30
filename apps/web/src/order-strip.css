@@ -14,3 +14,12 @@
 .order-strip li[data-insert="before"]::after { left: -.35rem; }
 .order-strip li[data-insert="after"]::after { right: -.35rem; }
 .order-announcement { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.pile-grid > section { min-width: 0; }
+.order-strip[data-order-pile] { min-height: 5rem; border: 1px dashed var(--line); border-radius: .45rem; }
+.order-strip[data-order-pile] li { width: clamp(5.7rem, 17vw, 7.75rem); }
+.order-strip[data-order-pile] button { width: 100%; height: auto; touch-action: none; }
+.order-strip[data-order-pile] select { width: 100%; margin-top: .2rem; }
+.order-strip[data-receiving] { border-color: var(--amber); }
+.order-strip li[data-transfer-insert]::after { content: ""; position: absolute; inset-block: 0; width: 3px; border-radius: 2px; background: var(--amber); }
+.order-strip li[data-transfer-insert="before"]::after { left: -.35rem; }
+.order-strip li[data-transfer-insert="after"]::after { right: -.35rem; }

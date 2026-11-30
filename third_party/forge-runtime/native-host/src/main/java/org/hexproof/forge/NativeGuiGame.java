@@ -101,7 +101,11 @@ final class NativeGuiGame implements InvocationHandler {
                         if (ability.isManaAbility()) hasMana = true; else hasOther = true;
                         entries.addAll(NativeManaChoices.activationOptions(ability));
                     }
-                    if (entries.isEmpty() || !hasMana) result = chooseOne("Choose an ability", abilities, true, null);
+                    if (source != null && hasOther && !hasMana && !entries.isEmpty() && mayExpose(source)) {
+                        var legal = abilities.stream().filter(SpellAbilityView::canPlay).toList();
+                        List<?> selected = choose("Choose an ability", 0, 1, legal, null, List.of(), cardId(source));
+                        result = selected.isEmpty() ? null : selected.get(0);
+                    } else if (entries.isEmpty() || !hasMana) result = chooseOne("Choose an ability", abilities, true, null);
                     else {
                         var choice = NativeManaChoices.choose(session, owner(), source,
                                 hasOther ? "Choose an ability" : "Choose a mana ability", entries, true);
@@ -261,6 +265,7 @@ final class NativeGuiGame implements InvocationHandler {
             Map<String, Runnable> actions = new LinkedHashMap<>();
             JsonArray options = new JsonArray();
             List<SpellAbility> priorityAbilities = new ArrayList<>();
+            boolean unclassifiedAction = false;
             for (Card c : session.game.getCardsInGame()) {
                 if (!mayExpose(c)) continue;
                 String description = current.getActivateAction(c);
@@ -273,6 +278,9 @@ final class NativeGuiGame implements InvocationHandler {
                     // This includes land faces and spells cast from exile.
                     var abilities = c.getAllPossibleAbilities(owner(), true);
                     priorityAbilities.addAll(abilities);
+                    if (abilities.isEmpty()) unclassifiedAction = true;
+                    if (!abilities.isEmpty() && abilities.stream().allMatch(SpellAbility::isManaAbility))
+                        action.addProperty("manaAbility", true);
                     if (!abilities.isEmpty()) {
                         var ability = abilities.get(0);
                         actionType = ability.isLandAbility() ? "playLand" : ability.isSpell() ? "cast" : "activateAbility";
@@ -314,7 +322,16 @@ final class NativeGuiGame implements InvocationHandler {
             }
             input.add("actions", options);
             if (!paying) {
-                input.addProperty("autoPassEligible", undoChecks.isEmpty() && NativePriority.autoPassEligible(owner(), priorityAbilities));
+                boolean noOther = NativePriority.autoPassEligible(owner(), priorityAbilities);
+                input.addProperty("autoPassEligible", undoChecks.isEmpty() && noOther);
+                // Only the actual offered actions prove a pass or mana-only prompt.
+                // The AI payment estimate remains a separate legacy smart-pass hint.
+                String classification = "other";
+                if (unclassifiedAction) classification = "unknown";
+                else if (options.isEmpty()) classification = "none";
+                else if (options.asList().stream().allMatch(entry -> entry.getAsJsonObject().has("manaAbility")))
+                    classification = "manaOnly";
+                input.addProperty("priorityActions", classification);
                 if (human instanceof NativeDecisionController controller && controller.priorityAfterOwnStackAction())
                     input.addProperty("afterOwnStackAction", true);
             }
@@ -328,7 +345,10 @@ final class NativeGuiGame implements InvocationHandler {
                     if (undoCheck != null && (human.getInputProxy().getInput() != current || !undoCheck.getAsBoolean()))
                         throw new IllegalArgumentException("Action is no longer retractable");
                     return () -> {
-                        if (human instanceof NativeDecisionController controller) controller.queueManaChoice(null);
+                        if (human instanceof NativeDecisionController controller) {
+                            controller.queueManaChoice(null);
+                            controller.usedPriorityAction();
+                        }
                         action.run();
                     };
                 }
@@ -398,6 +418,17 @@ final class NativeGuiGame implements InvocationHandler {
                 for (Object entity : list.getValidChoices()) if (entity instanceof Player player) {
                     JsonObject candidate = object("kind", "player"); candidate.addProperty("id", session.playerId(player));
                     candidates.add(candidate); choices.put("player:" + session.playerId(player), () -> human.selectPlayer(player.getView(), null));
+                }
+            }
+            if (current instanceof InputSelectTargets target && candidates.size() == 1 && !okEnabled
+                    && human instanceof NativeDecisionController controller) {
+                SpellAbility ability = target.singleRequiredTargetAbility();
+                if (ability != null) {
+                    String cast = controller.manuallyCasting(ability) ? session.cardMoves.pendingId(ability.getHostCard()) : null;
+                    if (!cancelEnabled || cast != null) {
+                        input.addProperty("forcedSelection", "target");
+                        if (cast != null && cancelEnabled) input.addProperty("forcedCastId", cast);
+                    }
                 }
             }
             input.add("candidates", candidates);
@@ -521,6 +552,10 @@ final class NativeGuiGame implements InvocationHandler {
             allowed.put(id, card);
         }
         in.add("candidates", candidates);
+        in.addProperty("unorderedSelection", true);
+        if (!cancelEnabled && minimum > 0 && minimum == maximum && minimum == cards.size()
+                && human instanceof NativeDecisionController c && c.selectingRequiredObjects())
+            in.addProperty("forcedSelection", "objects");
         in.addProperty("minTargets", minimum);
         in.addProperty("maxTargets", maximum);
         in.addProperty("chosenTargets", 0);
@@ -567,6 +602,8 @@ final class NativeGuiGame implements InvocationHandler {
             allowed.put(cardId(c), c);
         }
         in.add("cards", identities);
+        if (current.getClass() == InputSelectEntitiesFromList.class || current.getClass() == InputSelectCardsFromList.class)
+            in.addProperty("unorderedSelection", true);
         if (mulligan) {
             in.add("handCardIds", ids); in.addProperty("count", min);
         } else {
@@ -576,6 +613,9 @@ final class NativeGuiGame implements InvocationHandler {
         // revoke keeping the hand, so require the player's explicit selection.
         boolean canCancel = !mulligan && cancelEnabled, couldFinish = okEnabled;
         in.addProperty("cancellable", canCancel);
+        if (!mulligan && !canCancel && min > 0 && min == max && min == allowed.size()
+                && in.has("unorderedSelection") && human instanceof NativeDecisionController c && c.selectingRequiredObjects())
+            in.addProperty("forcedSelection", "objects");
         session.publish(owner(), in, guarded(current, raw -> {
             if (text(raw, "type", "").equals("cancel") && canCancel) return () -> button(false);
             requireType(raw, mulligan ? "mulliganPutBackDecision" : "chooseCardsDecision");
@@ -822,8 +862,11 @@ final class NativeGuiGame implements InvocationHandler {
     private List<?> choose(String title, int min, int max, List<?> choices, Object display) {
         return choose(title, min, max, choices, display, List.of());
     }
-    @SuppressWarnings("unchecked")
     private List<?> choose(String title, int min, int max, List<?> choices, Object display, List<CardView> revealed) {
+        return choose(title, min, max, choices, display, revealed, null);
+    }
+    @SuppressWarnings("unchecked")
+    private List<?> choose(String title, int min, int max, List<?> choices, Object display, List<CardView> revealed, String actionSource) {
         if (min == -1 && max == -1) { reveal(title, choices, requiresRevealConfirmation()); return List.of(); }
         if (choices.size() > 512 || min < 0 || max < min) throw new UnsupportedOperationException("Choice list needs a dedicated bounded protocol");
         int upper = Math.min(max, choices.size());
@@ -852,6 +895,7 @@ final class NativeGuiGame implements InvocationHandler {
             });
         }
         JsonObject in = callbackInput("chooseFromSelection", title);
+        if (actionSource != null) in.addProperty("actionSourceId", actionSource);
         String searchKind = ((NativeDecisionController) human).searchKind();
         if (searchKind != null) in.addProperty("searchKind", searchKind);
         JsonArray options = new JsonArray();
@@ -867,6 +911,8 @@ final class NativeGuiGame implements InvocationHandler {
             String label = display == null ? label(choice) : ((FSerializableFunction<Object, String>) display).apply(choice);
             options.add(presentation.scalarOption(choice, label, display != null, false, revealed));
         }
+        if (min == 1 && upper == 1 && options.size() == 1 && human instanceof NativeDecisionController c
+                && c.selectingRequiredScalar()) in.addProperty("forcedSelection", "scalar");
         in.add("options", options); in.addProperty("minTotal", min); in.addProperty("maxTotal", upper);
         session.context.peekChoices.merge(session.context.resolvingEffect(), owner(), in);
         return session.ask(owner(), in, raw -> {

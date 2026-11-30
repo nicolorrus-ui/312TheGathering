@@ -1,0 +1,19 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+.priority-settings { position: relative; margin-block-start: .45rem; font-size: .76rem; }
+.priority-settings summary { cursor: pointer; color: var(--muted); }
+.priority-settings > section, .auto-pass[open] > .choices {
+  display: grid; gap: .5rem; padding: .7rem; text-align: left; border: 1px solid var(--line);
+  border-radius: var(--radius-md); background: var(--surface); box-shadow: 0 5px 15px #0005;
+  position: absolute; z-index: 20; max-height: min(50vh, 24rem); overflow: auto;
+}
+.priority-settings > section { bottom: 100%; right: 0; width: min(17rem, 85vw); }
+.auto-pass[open] > .choices { bottom: 100%; right: 0; width: min(15rem, 80vw); }
+.priority-settings label, .auto-pass label { display: flex; gap: .4rem; align-items: center; }
+.priority-settings select, .auto-pass select { flex: 1; min-width: 0; }
+.phase-stop[data-once="true"]::after { outline: 1px dashed var(--amber); outline-offset: 2px; }
+
+.priority-settings input[type="checkbox"] { width: auto; min-height: auto; flex: 0 0 auto; }
+.priority-settings > section label:has(select) { display: grid; }
+.priority-mode { display: block; margin-top: .35rem; color: var(--muted); text-align: center; }
+.auto-pass button > small { display: block; color: var(--muted); }
+.stop-yield { width: 100%; }

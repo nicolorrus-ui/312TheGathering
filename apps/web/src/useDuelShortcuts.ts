@@ -20,8 +20,8 @@ export function useDuelShortcuts(enabled: boolean) {
       const board = boardRef.current, target = event.target;
       if (!board || !(target instanceof HTMLElement) || event.defaultPrevented || event.isComposing || event.keyCode === 229 ||
           (target !== document.body && target !== document.documentElement && !board.contains(target)) ||
-          target.isContentEditable || target.closest('input, textarea, select, [role="textbox"], .log') ||
-          board.querySelector(".inspection, .mana-choice-menu")) return;
+          target.isContentEditable || target.closest('input, textarea, select, [role="textbox"]') ||
+          board.querySelector(".mana-choice-menu") || (event.key !== "Escape" && board.querySelector(".inspection"))) return;
       return board;
     }
 
@@ -46,20 +46,37 @@ export function useDuelShortcuts(enabled: boolean) {
         return;
       }
       cancelTap();
-      if (event.key === "Tab" || event.key.startsWith("Arrow")) pointerControl.current = null;
-      if (!actionsEnabled() || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
-      const space = event.key === " ";
-      if (!space && event.key.toLowerCase() !== "e") return;
-
-      const board = shortcutBoard(event);
-      const target = event.target;
+      if (event.key === "Tab" || event.key === "Escape" || event.key.startsWith("Arrow")) pointerControl.current = null;
+      if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+      const board = shortcutBoard(event), target = event.target;
       if (!board || !(target instanceof HTMLElement)) return;
+      const key = event.key === " " ? "Space" : event.key.length === 1 ? event.key.toUpperCase() : event.key;
+      if (!["Space", "Enter", "Escape", "S", "P", "T", "E", "G", "X", "L"].includes(key)) return;
+      const space = key === "Space" || key === "Enter";
+      if ((space || key === "Escape") && target.closest(".field-settings, .priority-settings, .decision-settings")) return;
+      if (target.closest(".log") && key !== "L") return;
 
+      if (key === "L") {
+        const log = board.querySelector<HTMLElement>('summary[aria-keyshortcuts="L"]');
+        if (log) { event.preventDefault(); if (!event.repeat) log.click(); }
+        return;
+      }
+      if (key === "G" || key === "X") {
+        const zone = key === "G" ? "graveyard" : "exile";
+        const source = board.querySelector<HTMLButtonElement>(`.own-info .zone-button[data-motion-zone="${zone}"]:enabled`);
+        if (source) { event.preventDefault(); if (!event.repeat) source.click(); }
+        return;
+      }
+      if (key === "Escape") {
+        const button = board.querySelector<HTMLButtonElement>('.inspection button[aria-keyshortcuts="Escape"]:enabled') ??
+          board.querySelector<HTMLButtonElement>('.decision button[aria-keyshortcuts="Escape"]:enabled, .stop-yield:enabled, .priority-actions button[aria-keyshortcuts="Escape"]:enabled');
+        if (button) { event.preventDefault(); if (!event.repeat) button.click(); }
+        return;
+      }
+      if (!actionsEnabled()) return;
       const panel = board.querySelector(".action-dock .decision") ?? board.querySelector(".priority-actions");
-      const key = space ? "Space" : "E";
-      const buttons = panel?.querySelectorAll<HTMLButtonElement>(`button[aria-keyshortcuts="${key}"]:enabled`);
-      // E also works with the Auto-pass menu closed. A minimized decision can
-      // render a second Confirm, so Space must use the one the player can see.
+      const buttons = panel?.querySelectorAll<HTMLButtonElement>(`button[aria-keyshortcuts~="${space ? "Space" : key}"]:enabled`);
+      // Yield hotkeys also work with the menu closed. A minimized decision may have two Confirm controls.
       const button = Array.from(buttons ?? []).find(candidate => !space || candidate.getClientRects().length > 0);
       const focused = target.closest(focusableControl);
       if (space && focused && focused !== button && focused !== pointerControl.current) return;

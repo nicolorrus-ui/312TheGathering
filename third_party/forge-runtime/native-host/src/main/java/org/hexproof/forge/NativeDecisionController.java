@@ -52,6 +52,56 @@ final class NativeDecisionController extends PlayerControllerHuman implements Re
 
     final NativeLandUndo landUndo;
     private volatile SpellAbilityStackInstance ownStackAction;
+    private volatile SpellAbility manualStackAttempt;
+    private volatile boolean requiredObjects;
+    private boolean requiredScalar;
+
+    boolean selectingRequiredObjects() { return requiredObjects; }
+    boolean selectingRequiredScalar() { return requiredScalar; }
+    boolean manuallyCasting(SpellAbility target) {
+        var attempt = manualStackAttempt;
+        return attempt != null && attempt.isSpell() && target.isSpell()
+                && attempt.getHostCard().getId() == target.getHostCard().getId()
+                && target.getActivatingPlayer() == getPlayer();
+    }
+    void usedPriorityAction() { ownStackAction = null; }
+
+    private <T> T requiredScalar(boolean required, Supplier<T> choose) {
+        boolean previous = requiredScalar;
+        requiredScalar = required;
+        try { return choose.get(); } finally { requiredScalar = previous; }
+    }
+
+    @Override public List<forge.game.spellability.AbilitySub> chooseModeForAbility(SpellAbility ability,
+            List<forge.game.spellability.AbilitySub> possible, int min, int max, boolean repeat) {
+        return requiredScalar(min == 1 && max == 1 && possible.size() == 1 && !ability.hasParam("Pawprint"),
+                () -> super.chooseModeForAbility(ability, possible, min, max, repeat));
+    }
+
+    @Override public ColorSet chooseColors(String title, SpellAbility ability, int min, int max, ColorSet colors) {
+        return requiredScalar(min == 1 && max == 1 && colors.countColors() == 1,
+                () -> super.chooseColors(title, ability, min, max, colors));
+    }
+
+    @Override public CardCollectionView choosePermanentsToSacrifice(SpellAbility ability, int min, int max,
+            CardCollectionView valid, String message) {
+        boolean previous = requiredObjects;
+        requiredObjects = ability != null && ability == session.context.resolvingEffect() && ability.getApi() == ApiType.Sacrifice
+                && !ability.hasParam("Optional") && !ability.hasParam("UnlessCost") && !ability.hasParam("Random")
+                && min > 0 && min == max && min == valid.size();
+        try { return super.choosePermanentsToSacrifice(ability, min, max, valid, message); }
+        finally { requiredObjects = previous; }
+    }
+
+    private <T> T requiredObjectChoice(SpellAbility ability, boolean complete, Supplier<T> choose) {
+        boolean previous = requiredObjects;
+        // A resolving choose-card effect has no payment, search, order or visibility side effect in this picker.
+        requiredObjects = complete && ability != null && ability == session.context.resolvingEffect() && ability.getApi() == ApiType.ChooseCard
+                && !ability.hasParam("Optional") && !ability.hasParam("Random")
+                && !ability.hasParam("ChoiceZone") && !ability.hasParam("AllCards")
+                && !ability.hasParam("IncludeSpellsOnStack") && !ability.hasParam("ChoiceTitle");
+        try { return choose.get(); } finally { requiredObjects = previous; }
+    }
 
     NativeDecisionController(NativeSession session, Game game, Player player, LobbyPlayer lobby, Integer starts) {
         super(game, player, lobby);
@@ -131,7 +181,7 @@ final class NativeDecisionController extends PlayerControllerHuman implements Re
                     : ability.hasParam("Each") ? AbilityUtils.calculateAmount(ability.getHostCard(), ability.getParam("Each"), ability) : 1;
             return pickManaColor(title, ability, List.copyOf(colors.getOrderedColors()), count);
         }
-        return super.chooseColor(title, ability, colors);
+        return requiredScalar(colors.countColors() == 1, () -> super.chooseColor(title, ability, colors));
     }
 
     @Override public byte chooseManaColorAllowColorless(String title, SpellAbility ability, ColorSet colors) {
@@ -206,8 +256,8 @@ final class NativeDecisionController extends PlayerControllerHuman implements Re
         if (selection && options.size() == 1 && !optional) {
             return super.chooseEntitiesForEffect(options, 1, 1, shown, ability, title, target, params).getFirst();
         }
-        return withChooseCardScope(ability, () -> duringRevealChoice(selection,
-                () -> super.chooseSingleEntityForEffect(options, shown, ability, title, optional, target, params)));
+        return requiredObjectChoice(ability, !optional && shown == null && options.size() == 1, () -> withChooseCardScope(ability, () -> duringRevealChoice(selection,
+                () -> super.chooseSingleEntityForEffect(options, shown, ability, title, optional, target, params))));
     }
 
     @Override public Card chooseSingleCardForZoneChange(ZoneType destination, List<ZoneType> origin, SpellAbility ability,
@@ -288,7 +338,8 @@ final class NativeDecisionController extends PlayerControllerHuman implements Re
         // Manifest and cloak choose the permanents entering face down. DigMultiple
         // uses this picker only for its extra pile, whose default zone is the battlefield.
         return switch (ability.getApi()) {
-            case ChooseCard -> withChooseCardScope(ability, select);
+            case ChooseCard -> requiredObjectChoice(ability, !optional && min > 0 && min == max && min == options.size(),
+                    () -> withChooseCardScope(ability, select));
             case Cloak, Manifest, ManifestDread -> selectBattlefieldBatch(select);
             case DigMultiple -> ZoneType.smartValueOf(ability.getParamOrDefault("ChosenZone", "Battlefield")) == ZoneType.Battlefield
                     ? selectBattlefieldBatch(select) : select.get();
@@ -296,13 +347,24 @@ final class NativeDecisionController extends PlayerControllerHuman implements Re
         };
     }
 
+    @Override public List<SpellAbility> orderSimultaneousSa(List<SpellAbility> abilities) {
+        if (abilities.size() > 1 && abilities.stream().allMatch(a -> a.isTrigger() && a.getActivatingPlayer() == getPlayer()))
+            return NativeTriggerOrder.ask(session, getPlayer(), abilities);
+        return super.orderSimultaneousSa(abilities);
+    }
+
+    private boolean choosingZoneOrder;
+    boolean choosingZoneOrder() { return choosingZoneOrder; }
     @Override public CardCollectionView orderMoveToZoneList(CardCollectionView cards, ZoneType destination, SpellAbility source) {
         // Forge sometimes inserts a continuous effect into this list to choose
         // its timestamp relative to the entering cards. That choice is meaningful.
         if (destination == ZoneType.Battlefield && (source == null ||
                 source.getApi() != ApiType.ReorderZone && !source.hasParam("StaticEffect")))
             return cards;
-        return super.orderMoveToZoneList(cards, destination, source);
+        boolean previous = choosingZoneOrder;
+        choosingZoneOrder = true;
+        try { return super.orderMoveToZoneList(cards, destination, source); }
+        finally { choosingZoneOrder = previous; }
     }
 
     private final Map<SpellAbility, DelayedReveal> selectionLooks = new java.util.IdentityHashMap<>();
@@ -498,6 +560,10 @@ final class NativeDecisionController extends PlayerControllerHuman implements Re
             return org.apache.commons.lang3.tuple.ImmutablePair.of(result.get(0), result.get(1));
         });
     }
+    // Remote clients own their priority policy. The native input and the hub still validate each pass.
+    @Override public boolean mayAutoPass() { return false; }
+    @Override public boolean shouldAutoYield(String key) { return false; }
+
     @Override public List<SpellAbility> chooseSpellAbilityToPlay() {
         landUndo.finishLand();
         List<SpellAbility> choices;
@@ -532,7 +598,10 @@ final class NativeDecisionController extends PlayerControllerHuman implements Re
         landUndo.begin(ability);
         var previousStack = new HashSet<Integer>();
         for (var item : getGame().getStack()) previousStack.add(item.getId());
-        boolean played = deciding(ability, () -> super.playChosenSpellAbility(ability));
+        boolean played;
+        manualStackAttempt = ability;
+        try { played = deciding(ability, () -> super.playChosenSpellAbility(ability)); }
+        finally { manualStackAttempt = null; }
         if (played && !ability.isManaAbility() && (ability.isSpell() || ability.isActivatedAbility())) {
             // Forge can copy the chosen ability for alternate costs or an activation.
             // Inspect the actual stack to exclude special actions, land drops and failed casts.

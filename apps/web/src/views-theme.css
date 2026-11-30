@@ -435,3 +435,22 @@
 @media (max-width: 800px) {
   .live-decks { padding: var(--space-1); }
 }
+
+.sideboard .deck-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--side-card-width)), 1fr));
+  align-content: start;
+  gap: var(--space-2);
+}
+.sideboard .deck-list li,
+.sideboard .deck-list li > button { padding: 0; min-width: 0; }
+.sideboard .deck-list li > button,
+.sideboard .sideboard-card-image,
+.sideboard .sideboard-card .decision-art { width: 100%; }
+.sideboard .sideboard-card { position: relative; display: block; }
+.sideboard .sideboard-card strong {
+  position: absolute; bottom: .25rem; right: .25rem;
+  padding: .1rem .35rem; border-radius: .25rem; background: var(--surface); color: var(--text);
+}
+.sideboard .sideboard-zoom { display: flex; align-items: center; gap: var(--space-2); }
+.sideboard-zoom input { width: 8rem; }

@@ -119,7 +119,7 @@ func emptyRulesPrompt(roomID, gameID string) protocol.RulesPrompt {
 }
 
 func promptNeedsSnapshot(view forge.PromptView) bool {
-	return len(view.Targets) > 0 || len(view.CombatSources) > 0 ||
+	return view.OrderKind == "triggers" || len(view.Targets) > 0 || len(view.CombatSources) > 0 ||
 		len(view.CombatTargets) > 0 || view.DamageSource != nil ||
 		len(view.DamageTargets) > 0 || len(view.ContextTargets) > 0
 }
@@ -136,7 +136,11 @@ func projectedRulesPrompt(roomID, gameID string,
 	if view.Kind == "payManaCost" {
 		prompt.PaymentID = view.PaymentID
 	}
+	prompt.PriorityActions = view.PriorityActions
+	prompt.AfterOwnStackAction = view.AfterOwnStackAction
 	prompt.ManaSourceID = view.ManaSourceID
+	prompt.ActionSourceID = view.ActionSourceID
+	prompt.UnorderedSelection = view.UnorderedSelection
 	prompt.LegalNames = view.LegalNames
 	prompt.SearchKind = view.SearchKind
 	prompt.Title = view.Title
@@ -145,7 +149,7 @@ func projectedRulesPrompt(roomID, gameID string,
 	for _, option := range view.Options {
 		prompt.Options = append(prompt.Options, protocol.RulesPromptOption{
 			ResponseID: option.ResponseID, Kind: option.Kind,
-			Label: option.Label, CardID: option.CardID,
+			Label: option.Label, CardID: option.CardID, ManaAbility: option.ManaAbility,
 		})
 	}
 	prompt.Choices = make([]protocol.RulesPromptChoice, 0, len(view.Choices))
@@ -166,13 +170,14 @@ func projectedRulesPrompt(roomID, gameID string,
 		prompt.Cards = append(prompt.Cards, protocol.RulesPromptCard{
 			ID: card.ID, Name: card.Name, SetCode: card.SetCode,
 			CollectorNumber: card.CollectorNumber, Token: card.Token, Selected: card.Selected,
-			ReadOnly: card.ReadOnly,
+			ReadOnly: card.ReadOnly, TypeLine: card.TypeLine, Colors: card.Colors, ManaValue: card.ManaValue,
 		})
 	}
 	// Empty collections remain JSON arrays: the Qt model rejects null here
 	// for every non-scry decision, including the opening dice/mulligan prompt.
 	prompt.ScryDestinations = append([]string{}, view.ScryDestinations...)
 	prompt.IncludesOtherZones = view.IncludesOtherZones
+	prompt.OrderKind = view.OrderKind
 	prompt.ReplacementOrder = view.ReplacementOrder
 	prompt.RevealChoice = view.RevealChoice
 	prompt.OrderItems = make([]protocol.RulesPromptOrderItem, 0, len(view.OrderItems))
@@ -181,6 +186,9 @@ func projectedRulesPrompt(roomID, gameID string,
 			ResponseID: item.ResponseID, Name: item.Name, SetCode: item.SetCode,
 			CollectorNumber: item.CollectorNumber, Token: item.Token, Oracle: item.Oracle, AbilityText: item.AbilityText,
 		})
+	}
+	if view.OrderKind == "triggers" && gameView != nil {
+		projectTriggerEvidence(&prompt, view, game, *gameView)
 	}
 	prompt.ContextCards = make([]protocol.RulesPromptCard, 0, len(view.ContextCards))
 	for _, card := range view.ContextCards {
@@ -252,6 +260,10 @@ func projectedRulesPrompt(roomID, gameID string,
 		}
 		prompt.DamageSource = damageSource
 		prompt.DamageTargets = damageTargets
+	}
+	prompt.ForcedResponse = forcedRulesDecision(prompt, view, gameView)
+	if prompt.ForcedResponse != nil {
+		prompt.ForcedCastID = view.ForcedCastID
 	}
 	return prompt, nil
 }

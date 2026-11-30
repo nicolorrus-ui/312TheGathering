@@ -9,7 +9,7 @@ type Source = Prompt["combatSources"][number];
 type Target = Prompt["combatTargets"][number];
 type Draft = { gameId: string; promptId: number; assignments: Assignment[]; choosing?: string };
 export type AttackControl = {
-  state: "eligible" | "choosing" | "attacking" | "target" | "defending";
+  state: "eligible" | "choosing" | "attacking" | "blocking" | "target" | "defending";
   activate?: () => void;
   label?: string;
 };

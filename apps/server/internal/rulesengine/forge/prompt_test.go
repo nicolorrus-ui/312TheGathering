@@ -514,3 +514,24 @@ func TestManaPromptRespectsNativeButtonAvailability(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestPriorityActionEvidenceRequiresCompleteNativeClassification(t *testing.T) {
+	mana := promptAction{Type: "activateAbility", ManaAbility: true}
+	for _, tc := range []struct {
+		aggregate string
+		actions   []promptAction
+		want      string
+	}{
+		{"", nil, ""}, {"none", nil, "unknown"}, {"none", []promptAction{}, "none"},
+		{"none", []promptAction{mana}, "unknown"}, {"manaOnly", nil, "unknown"},
+		{"manaOnly", []promptAction{mana}, "manaOnly"},
+		{"manaOnly", []promptAction{mana, {Type: "activateAbility"}}, "unknown"},
+		{"manaOnly", []promptAction{mana, {Type: "undoMana"}}, "unknown"},
+		{"manaOnly", []promptAction{{Type: "cast", ManaAbility: true}}, "unknown"},
+		{"other", []promptAction{mana, {Type: "playLand"}}, "other"},
+	} {
+		if got := priorityActionClass(promptInput{PriorityActions: tc.aggregate, Actions: tc.actions}); got != tc.want {
+			t.Fatalf("classification %q for %+v = %q, want %q", tc.aggregate, tc.actions, got, tc.want)
+		}
+	}
+}

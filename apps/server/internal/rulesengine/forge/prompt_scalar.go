@@ -108,7 +108,19 @@ func normalizeSelection(input promptInput) ([]PromptChoice, int, int, error) {
 // A mana picker decorates the existing one-choice decision. Invalid or absent
 // presentation hints leave the ordinary selection and its response IDs intact.
 func applyManaChoiceHints(input promptInput, choices []PromptChoice) string {
-	number, ok := strings.CutPrefix(input.ManaSourceID, "card-")
+	if singleChoiceSource(input.ManaSourceID, input, choices) == "" {
+		return ""
+	}
+	for index, option := range input.SelectionOptions {
+		if (choices[index].Card == nil || choices[index].Card.Name != faceDownPromptCard) && validManaGroup(option.ManaSymbols) {
+			choices[index].ManaSymbols = option.ManaSymbols
+		}
+	}
+	return input.ManaSourceID
+}
+
+func singleChoiceSource(source string, input promptInput, choices []PromptChoice) string {
+	number, ok := strings.CutPrefix(source, "card-")
 	id, err := strconv.ParseUint(number, 10, 31)
 	if !ok || err != nil || strconv.FormatUint(id, 10) != number ||
 		*input.MinTotal > 1 || *input.MaxTotal != 1 {
@@ -119,12 +131,7 @@ func applyManaChoiceHints(input promptInput, choices []PromptChoice) string {
 			return ""
 		}
 	}
-	for index, option := range input.SelectionOptions {
-		if (choices[index].Card == nil || choices[index].Card.Name != faceDownPromptCard) && validManaGroup(option.ManaSymbols) {
-			choices[index].ManaSymbols = option.ManaSymbols
-		}
-	}
-	return input.ManaSourceID
+	return source
 }
 
 func validManaGroup(group []string) bool {

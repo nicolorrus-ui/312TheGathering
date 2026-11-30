@@ -274,6 +274,10 @@ func normalizeForgeSnapshotForSeat(roomID string, game forgeRoomGame, view forge
 		PendingCast:  projectedPendingCast(view.PendingCast, viewerSeat, seatForID),
 		CardMoves:    projectedCardMoves(view.CardMoves, viewerSeat, seatForID),
 	}
+	if view.StepID > 0 && view.PhaseID > 0 && view.Phase != "" {
+		snapshot.RawStep, snapshot.Phase = view.Step, view.Phase
+		snapshot.StepID, snapshot.PhaseID = view.StepID, view.PhaseID
+	}
 	if viewerSeat >= 0 {
 		for _, notice := range view.ViewerNotices {
 			snapshot.ViewerNotices = append(snapshot.ViewerNotices, protocol.RulesViewerNotice(notice))
@@ -343,6 +347,13 @@ func normalizeForgeSnapshotForSeat(roomID string, game forgeRoomGame, view forge
 				Counters: sortedRulesCounters(card.Counters), Damage: card.Damage,
 			}
 			if zone.Zone == "battlefield" {
+				projectedCard.Creature = card.Creature
+				projectedCard.ManaSource = card.ManaSource
+				if card.FaceDown && card.Creature != nil {
+					// Native public current types come from the face-down object itself.
+					projectedCard.TypeLine = card.TypeLine
+					projectedCard.Land = card.Land
+				}
 				// Relationships may expose public face-down objects, never hidden
 				// zone references supplied by a runtime or a stale previous state.
 				if publicPermanents[card.AttachedTo] && card.AttachedTo != card.ID {
@@ -631,16 +642,4 @@ func (h *Handler) sendRulesProjections(projections map[string]protocol.Envelope)
 		h.fanoutRulesMetadata(r)
 		h.publishForgeReplay(r)
 	}
-}
-
-func (h *Handler) fanoutRulesProjections(r *room.Room) {
-	if !h.refreshForgeActionClock(r) {
-		return
-	}
-	projections, err := h.rulesProjections(r)
-	if err != nil {
-		h.failClosedGameProjections(r, err)
-		return
-	}
-	h.sendRulesProjections(projections)
 }

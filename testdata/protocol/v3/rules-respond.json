@@ -2,6 +2,7 @@
   "type": "rules.respond",
   "id": "req-rules-1",
   "payload": {
+    "gameId": "ABCDEF-1",
     "promptId": 7,
     "responseId": "$submit",
     "cardIds": ["hand-2"]

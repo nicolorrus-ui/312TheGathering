@@ -237,6 +237,11 @@ final class NativeSnapshot {
         }
         else if (battlefield) result.add("identity", new JsonObject());
         if (battlefield) {
+            // Public current characteristics include type-changing effects and anonymous face-down objects.
+            result.addProperty("creature", card.isCreature());
+            result.addProperty("land", card.isLand());
+            result.addProperty("manaSource", !card.getManaAbilities().isEmpty());
+            result.addProperty("typeLine", card.getType().toString());
             if (visible && !card.isFaceDown() && (card.isCloned() || card.getCopiedPermanent() != null))
                 result.addProperty("copy", true);
             result.addProperty("tapped", card.isTapped());

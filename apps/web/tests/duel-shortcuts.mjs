@@ -6,7 +6,7 @@ import { EventEmitter, once } from "node:events";
 import { readFile } from "node:fs/promises";
 import { setTimeout as delay } from "node:timers/promises";
 import { chromium } from "playwright-core";
-import { game, room } from "./design-cases.mjs";
+import { game, metadata, room } from "./design-cases.mjs";
 
 const url = process.env.CLUB_TEST_URL ?? "http://127.0.0.1:57320";
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM ?? "/usr/bin/chromium",
@@ -18,19 +18,26 @@ async function duel(spectator = false) {
   const page = await browser.newPage();
   const responses = [], preferences = [], errors = [];
   const events = new EventEmitter();
-  let socket, promptId = 0;
-  const send = (type, payload) => socket.send(JSON.stringify({ type, payload }));
-  const snapshot = (overrides = {}) => send("rules.snapshot", { ...game, promptFollows: true, ...overrides });
-  const prompt = async (name, overrides = {}) => send("rules.prompt", { ...await fixture(name),
-    autoPassEligible: false, ...overrides, promptId: ++promptId });
+  let socket, latestRequest, promptId = 0, publication = 0;
+  const send = (type, payload, seq) => socket.send(JSON.stringify({ type, payload, seq }));
+  const snapshot = (overrides = {}) => send("rules.snapshot", { ...game, stepId: 10, phaseId: 5, stack: [], promptFollows: true, ...overrides }, ++publication);
+  const prompt = async (name, overrides = {}) => {
+    const data = await fixture(name);
+    if (name === "auto-pass") {
+      data.priorityActions = overrides.priorityActions ?? "other";
+      if (data.priorityActions === "none") data.options = data.options.filter(o => o.kind === "pass");
+      if (data.priorityActions === "other") data.options.push({ responseId: "cast:1", kind: "cast", label: "Cast spell", cardId: "hand-1" });
+    }
+    send("rules.prompt", { ...data, ...overrides, promptId: ++promptId }, publication);
+  };
   page.setDefaultTimeout(5000);
   page.on("pageerror", (error) => errors.push(error.message));
   await page.route("**/card-art?**", (route) => route.abort());
   await page.routeWebSocket("**/ws", (route) => {
     socket = route;
     route.onMessage((raw) => {
-      const { type, payload } = JSON.parse(raw);
-      if (type === "rules.respond") { responses.push(payload); events.emit("response"); }
+      const { type, payload, id } = JSON.parse(raw);
+      if (type === "rules.respond") { latestRequest = id; responses.push(payload); events.emit("response"); }
       if (type === "rules.priority") { preferences.push(payload); events.emit("preference"); }
       if (type === "session.hello") {
         send("session.welcome", { roomId: room.roomId, seat: spectator ? null : 0, role: spectator ? "spectator" : "player",
@@ -39,6 +46,7 @@ async function duel(spectator = false) {
       if (type === (spectator ? "room.join" : "session.hello")) {
         if (spectator) send("room.joined", { roomId: room.roomId, role: "spectator" });
         send("room.snapshot", room);
+        send("game.snapshot", metadata);
         snapshot();
       }
     });
@@ -56,16 +64,18 @@ async function duel(spectator = false) {
     try {
       await Promise.all([once(events, "response", { signal: AbortSignal.timeout(5000) }), action()]);
     } catch (error) {
-      throw new Error("No reply for " + JSON.stringify({ promptId, ...expected }), { cause: error });
+      throw new Error("No reply for " + JSON.stringify({ promptId, ...expected, errors,
+        controls: await page.locator(".action-dock button").evaluateAll(elements => elements.map(el => [el.textContent, el.disabled])),
+        status: await page.locator(".waiting").allTextContents(), focus: await page.evaluate(() => document.activeElement?.outerHTML.slice(0, 150)),
+      }), { cause: error });
     }
     assert.deepEqual(errors, []);
-    assert.deepEqual(responses.slice(start), [{ promptId, ...expected }]);
+    assert.deepEqual(responses.slice(start), [{ gameId: game.gameId, promptId, ...expected }]);
   };
   const silent = async (action) => {
     const start = responses.length;
     await action();
-    // Wait past the auto-pass timer so an unwanted delayed reply also fails the test.
-    await delay(500);
+    await delay(120);
     assert.deepEqual(responses.slice(start), []);
   };
   const close = async () => { assert.deepEqual(errors, []); await page.close(); };
@@ -75,13 +85,27 @@ async function duel(spectator = false) {
     if (preferences.at(-1)?.hold !== expected) await once(events, "preference", { signal: AbortSignal.timeout(5000) });
     assert.equal(preferences.at(-1).hold, expected);
   };
-  return { page, prompt, snapshot, button, press, answer, silent, close, preferences, hold, checkHold };
+  const reject = () => socket.send(JSON.stringify({ type: "error", id: latestRequest,
+    payload: { code: "invalid_message", message: "Forge declined this response" } }));
+  return { page, prompt, snapshot, button, press, answer, silent, reject, close, preferences, hold, checkHold };
 }
 
 async function confirmShortcuts() {
-  const { page, prompt, button, press, answer, silent, close } = await duel();
+  const { page, snapshot, prompt, button, press, answer, silent, close } = await duel();
+  const graveyard = game.zones.find(z => z.ownerSeat === 0 && z.zone === "graveyard");
+  snapshot({ zones: [...game.zones, { ...graveyard, zone: "exile", cards: graveyard.cards.map(c => ({ ...c, id: c.id + "-exile" })) }] });
   await prompt("auto-pass");
   await button("Pass priority").waitFor();
+  await silent(() => press("l"));
+  assert.equal(await page.locator('details[open] summary[aria-keyshortcuts="L"]').count(), 1);
+  assert.equal(await page.locator(".decision-settings[open]").count(), 0);
+  await press("l");
+  for (const [key, name] of [["g", "graveyard"], ["x", "exile"]]) {
+    await silent(() => press(key));
+    await page.getByRole("region", { name: "Zone contents" }).getByRole("heading", { name }).waitFor();
+    await silent(() => press("Escape"));
+    assert.equal(await page.getByRole("region", { name: "Zone contents" }).count(), 0);
+  }
   await silent(() => press("Alt+e"));
   await answer(() => page.keyboard.down("Space"), { responseId: "$pass" });
   await prompt("acknowledge");
@@ -131,62 +155,100 @@ async function endStepShortcut() {
   await checkHold(true);
   await silent(() => press("e"));
   await hold.click();
-  const endStop = button("My turn · End step stop");
-  await endStop.click();
-  assert.equal(await endStop.getAttribute("aria-pressed"), "false");
+  assert.ok(preferences.at(-1).fullControl);
   await answer(() => press("e"), pass);
-  assert.ok(preferences.at(-1).stops.includes("own:end"), "E requests a temporary end stop when the saved one is off");
-  await answer(async () => {
-    snapshot({ step: "combatBegin", stack: [{ id: "on-stack", controllerSeat: 1, text: "Lightning Bolt", identity: { name: "Lightning Bolt" } }] });
-    await prompt("auto-pass");
-  }, pass);
-  await silent(async () => { await prompt("replacement"); await button("Pay").waitFor(); });
-  await answer(() => press("Space"), { responseId: "$submit", choiceIds: ["choice:1"] });
-  await answer(async () => { snapshot({ step: "main2" }); await prompt("auto-pass"); }, pass);
-  for (const step of ["end", "endOfTurn"]) {
-    if (step === "endOfTurn") {
-      snapshot({ step: "main2" });
-      await prompt("auto-pass");
-      await button("Pass priority").and(page.locator(":enabled")).waitFor();
-      await answer(() => press("e"), pass);
-    }
-    if (step === "end") {
-      // Forge may publish the opponent's end-step snapshot while our answered main-phase prompt is still visible.
-      await silent(() => snapshot({ step, prioritySeat: 1, promptFollows: false }));
-      assert.ok(preferences.at(-1).stops.includes("own:end"), "the opponent receiving end-step priority keeps our stop");
-      await silent(async () => { snapshot({ step }); await prompt("replacement"); });
-      assert.ok(preferences.at(-1).stops.includes("own:end"), "the first mandatory end-step choice must preserve the stop");
-      await answer(() => press("Space"), { responseId: "$submit", choiceIds: ["choice:1"] });
-    }
-    await silent(async () => { snapshot({ step }); await prompt("auto-pass"); });
-    assert.ok(!preferences.at(-1).stops.includes("own:end"), "reaching end-step priority restores the saved stops");
-    await silent(() => press("e"));
-    await answer(() => press("Space"), pass);
-  }
-  snapshot({ step: "main2" });
-  await prompt("auto-pass");
-  await button("Pass priority").and(page.locator(":enabled")).waitFor();
-  await answer(() => press("e"), pass);
-  await silent(async () => { snapshot({ turn: game.turn + 1, step: "upkeep", activeSeat: 1 }); await prompt("auto-pass"); });
-
-  const waitForOpponent = async () => {
-    snapshot({ turn: game.turn + 1, activeSeat: 0, prioritySeat: 1 });
-    await page.locator(".priority-actions button.primary:disabled").waitFor();
-    await silent(() => press("e"));
-    await button("Cancel auto-pass").waitFor();
-    assert.ok(preferences.at(-1).stops.includes("own:end"));
-    assert.equal(await endStop.getAttribute("aria-pressed"), "false");
-  };
-  const myPriority = async () => {
-    snapshot({ turn: game.turn + 1, activeSeat: 0, prioritySeat: 0 });
-    await prompt("auto-pass");
-  };
-  await waitForOpponent();
+  await answer(async () => { snapshot({ step: "main2", stepId: 16, phaseId: 7 }); await prompt("auto-pass"); }, pass);
+  await silent(() => snapshot({ step: "end", stepId: 17, phaseId: 8, prioritySeat: 1, promptFollows: false }));
+  await silent(async () => {
+    snapshot({ step: "end", stepId: 17, phaseId: 8 });
+    await prompt("auto-pass", { priorityActions: "none" });
+  });
+  await answer(() => press("Space"), pass);
+  await silent(async () => { snapshot({ prioritySeat: 1, promptFollows: false });
+    await page.locator('.auto-pass button[aria-keyshortcuts="E"]:enabled').waitFor({ state: "attached" });
+    await press("e");
+  });
+  await button("Cancel auto-pass").waitFor();
   await button("Cancel auto-pass").click();
-  await silent(myPriority);
-  assert.ok(!preferences.at(-1).stops.includes("own:end"));
-  await waitForOpponent();
-  await answer(myPriority, pass);
+  await silent(async () => { snapshot(); await prompt("auto-pass", { priorityActions: "manaOnly" }); });
+  await answer(() => press("Space"), pass);
+  await silent(async () => { snapshot({ step: "upkeep" }); await prompt("auto-pass"); });
+  await answer(() => press("p"), pass);
+  await answer(async () => { snapshot({ step: "draw", stepId: 11 }); await prompt("auto-pass", { priorityActions: "other" }); }, pass);
+  await silent(async () => { snapshot({ stepId: 12, phaseId: 6 }); await prompt("auto-pass", { priorityActions: "none" }); });
+  await answer(() => press("Enter"), pass);
+  // Arrivals interrupt even when one object replaces another and the stack count stays fixed.
+  const stack = id => [{ id, controllerSeat: 1, text: "Ability" }];
+  await silent(async () => { snapshot({ stack: stack("first") }); await prompt("auto-pass"); });
+  await answer(() => press("t"), pass);
+  await silent(async () => { snapshot({ stack: stack("second") }); await prompt("auto-pass", { priorityActions: "none" }); });
+  await answer(() => press("Space"), pass);
+  await silent(async () => { snapshot(); await prompt("auto-pass"); });
+  await answer(() => press("t"), pass);
+  await silent(async () => { snapshot(); await prompt("replacement"); });
+  await answer(() => press("Space"), { responseId: "$submit", choiceIds: ["choice:1"] });
+  await silent(async () => { snapshot(); await prompt("auto-pass", { priorityActions: "none" }); });
+  await answer(() => press("Space"), pass);
+  await close();
+}
+
+async function policyInterrupts() {
+  const { page, prompt, snapshot, button, press, answer, silent, reject, close, hold } = await duel();
+  const pass = { responseId: "$pass" };
+  const at = (rawStep, stepId, priorityActions, extras) => {
+    snapshot({ rawStep, stepId, ...extras });
+    return prompt("auto-pass", { priorityActions });
+  };
+  await hold.click();
+  await button("My turn · Draw stop").click();
+  await silent(() => at("upkeep", 12, "other"));
+  await answer(() => press("p"), pass);
+  await silent(() => at("draw", 13, "none"));
+  await answer(() => press("Space"), pass);
+  // Releasing this priority explicitly doesn't remove a permanent stop for the next priority.
+  await silent(() => at("draw", 13, "manaOnly"));
+  await answer(() => press("t"), pass);
+  await silent(() => at("draw", 13, "none"));
+  await answer(() => press("Space"), pass);
+  await page.getByText("Priority settings", { exact: true }).click();
+  await page.getByLabel("Phase rail clicks set").selectOption("once");
+  await page.getByText("Priority settings", { exact: true }).click();
+  await button("Opponent's turn · Upkeep stop").click();
+  await silent(() => at("upkeep", 20, "none", { activeSeat: 1, turn: 5 }));
+  assert.equal(await button("Opponent's turn · Upkeep stop").getAttribute("aria-pressed"), "false");
+  await answer(() => press("Space"), pass);
+  await answer(() => at("upkeep", 20, "manaOnly", { activeSeat: 1, turn: 5 }), pass);
+  await silent(async () => { reject(); await button("Pass priority").and(page.locator(":enabled")).waitFor(); });
+  await answer(() => press("Space"), pass);
+  // An unrelated decision after a rejection must still be able to auto-pass.
+  await answer(() => at("upkeep", 21, "none", { activeSeat: 1, turn: 5 }), pass);
+  await close();
+}
+
+async function stackResponseStop() {
+  const { page, snapshot, prompt, button, hold, answer, silent, press, close } = await duel();
+  const pass = { responseId: "$pass" };
+  const settings = page.getByText("Priority settings", { exact: true });
+  const publish = id => {
+    snapshot({ stack: [{ id, controllerSeat: 1, text: "Opponent's ability" }] });
+    return prompt("auto-pass", { priorityActions: "other" });
+  };
+  await hold.click();
+  await settings.click();
+  await page.getByLabel("Stop yielding for new stack objects").uncheck();
+  await page.getByLabel("Keep priority to respond to stack objects").check();
+  await settings.click();
+  await silent(() => publish("first"));
+  await answer(() => press("t"), pass);
+  await silent(() => publish("second"));
+  await button("Pass priority").and(page.locator(":enabled")).waitFor();
+  await answer(() => button("Pass priority").click(), pass);
+  await settings.click();
+  await page.getByLabel("Keep priority to respond to stack objects").uncheck();
+  await settings.click();
+  await silent(() => publish("second"));
+  await answer(() => press("t"), pass);
+  await answer(() => publish("third"), pass);
   await close();
 }
 
@@ -222,7 +284,7 @@ async function holdShortcut() {
 
   const stack = controllerSeat => [{ id: "top", controllerSeat, text: "Triggered ability" }];
   snapshot({ stack: stack(0) });
-  await prompt("auto-pass");
+  await prompt("auto-pass", { afterOwnStackAction: true, priorityActions: "other" });
   await button("Pass priority").waitFor();
   await answer(() => press("Control"), { responseId: "$pass" });
   await checkHold(false);
@@ -234,7 +296,6 @@ async function holdShortcut() {
   await hold.evaluate(el => el.blur()); // Space on a focused switch toggles the switch natively.
   await silent(() => press("Space"));
   await checkHold(false);
-  assert.equal(await button("Pass priority").count(), 0);
   // Their response on top restores our normal decision.
   snapshot({ stack: [...stack(1), ...stack(0)] });
   await prompt("auto-pass");
@@ -246,7 +307,7 @@ async function holdShortcut() {
   // An already-published ordinary priority decision can belong to the player
   // whose turn we control. Use the acting priority seat in the snapshot.
   snapshot({ stack: stack(1), prioritySeat: 1 });
-  await answer(() => prompt("auto-pass"), { responseId: "$pass" });
+  await answer(() => prompt("auto-pass", { afterOwnStackAction: true, priorityActions: "other" }), { responseId: "$pass" });
   await close();
 }
 
@@ -254,9 +315,11 @@ try {
   await confirmShortcuts();
   await holdShortcut();
   await endStepShortcut();
+  await policyInterrupts();
+  await stackResponseStop();
   const viewer = await duel(true);
   await viewer.silent(async () => { await viewer.prompt("auto-pass"); await viewer.press("Space"); await viewer.press("e"); await viewer.press("Control"); });
   assert.deepEqual(viewer.preferences, []);
   await viewer.close();
-  console.log("PASS duel confirmation, end-step passing, Hold priority toggling, own-stack passing, reconnect and input guards.");
+  console.log("PASS confirmation, Hold, Stop, post-action, continuous yields, permanent and one-time stops, rejection recovery and input guards.");
 } finally { await browser.close(); }

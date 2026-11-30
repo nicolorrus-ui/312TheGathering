@@ -46,7 +46,9 @@ async function verifyStackPile(page, update, send, events) {
     return true;
   }), "a lone stack card must not have a visible tray around it");
 
+  let promptId = 0;
   for (const width of [1440, 390]) {
+    promptId++;
     await page.setViewportSize({ width, height: width === 390 ? 844 : 960 });
     // Forge sends top first. Verify the actual pointer hit where all three card images overlap.
     push([newest, middle, spell]);
@@ -66,17 +68,16 @@ async function verifyStackPile(page, update, send, events) {
     await inspect.getByRole("button", { name: "Close" }).click();
 
     const target = { kind: "spell", objectId: spell.id, responseId: "target:0", label: spell.identity.name };
-    send("rules.prompt", { roomId, gameId: empty().gameId, promptId: width, pending: true, supported: true,
+    send("rules.prompt", { roomId, gameId: empty().gameId, promptId, pending: true, supported: true,
       kind: "chooseBoardTargets", title: "Choose a target", minSelections: 1, maxSelections: 1, targets: [target],
       options: [], choices: [], cards: [], contextCards: [], orderItems: [], scryDestinations: [], damageTargets: [] });
-    const choice = page.getByRole("region", { name: "Choose a target" });
-    await choice.getByRole("button", { name: "Minimize" }).click();
-    await page.mouse.click(...await edge(spell.id));
-    assert.equal(await object(spell.id).getAttribute("aria-pressed"), "true");
+    const choice = page.getByText("Choose a target", { exact: true });
+    await choice.waitFor();
+    assert.equal(await page.locator(".decision").count(), 0);
     const [[reply]] = await Promise.all([once(events, "response", { signal: AbortSignal.timeout(6000) }),
-      choice.getByRole("button", { name: "Confirm" }).click()]);
-    assert.deepEqual(reply, { promptId: width, responseId: "$submit", targetIds: [target.responseId] });
-    send("rules.prompt", { roomId, gameId: empty().gameId, promptId: width, pending: false });
+      page.mouse.click(...await edge(spell.id))]);
+    assert.deepEqual(reply, { gameId: empty().gameId, promptId, responseId: "$submit", targetIds: [target.responseId] });
+    send("rules.prompt", { roomId, gameId: empty().gameId, promptId, pending: false });
     await choice.waitFor({ state: "detached" });
     push([middle, spell]);
     await object(newest.id).waitFor({ state: "detached" });

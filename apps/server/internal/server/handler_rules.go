@@ -61,6 +61,10 @@ func (h *Handler) handleRulesRespond(sess *Session, env protocol.Envelope) error
 			"Forge game session is unavailable")
 		return nil
 	}
+	if !request.MatchesGame(game.gameID) {
+		h.sendError(sess, env.ID, protocol.ErrRulesActionRejected, "The decision belongs to a different game")
+		return nil
+	}
 	playerIndex, ok := game.seatToPlayer[seat]
 	if !ok {
 		h.sendError(sess, env.ID, protocol.ErrRulesUnavailable,

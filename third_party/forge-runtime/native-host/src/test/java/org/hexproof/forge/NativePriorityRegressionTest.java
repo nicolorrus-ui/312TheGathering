@@ -295,6 +295,16 @@ public final class NativePriorityRegressionTest {
                 require(input.get("type").getAsString().equals("chooseAction"), "Did not receive actual priority input");
                 require(input.has("autoPassEligible") && input.get("autoPassEligible").getAsBoolean() == eligible,
                         "Wrong automatic-pass hint for " + scenario + ": " + input);
+                String actionClass = switch (scenario) {
+                    case "empty" -> "none";
+                    case "mana", "floating-mana" -> "manaOnly";
+                    default -> "other";
+                };
+                require(input.get("priorityActions").getAsString().equals(actionClass),
+                        "Wrong actual priority action classification for " + scenario + ": " + input);
+                if (actionClass.equals("manaOnly"))
+                    require(input.getAsJsonArray("actions").asList().stream().allMatch(item -> item.getAsJsonObject()
+                            .get("manaAbility").getAsBoolean()), "Mana-only prompt contains an unclassified source");
                 if (!expectedCandidate.isEmpty()) require(input.getAsJsonArray("actions").asList().stream()
                         .anyMatch(a -> expectedCandidate.equals(a.getAsJsonObject().get("cardId").getAsString())),
                         "Expected source absent from native priority options: " + scenario);

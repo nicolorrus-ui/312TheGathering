@@ -78,7 +78,7 @@ try {
       const before = responses.length;
       const [reply] = await Promise.all([once(events, "response", { signal: AbortSignal.timeout(6000) }), action.click()]);
       assert.equal(responses.length, before + 1);
-      assert.deepEqual(reply[0], { promptId, responseId: "$submit", assignments });
+      assert.deepEqual(reply[0], { gameId, promptId, responseId: "$submit", assignments });
     }
 
     await confirm.waitFor();

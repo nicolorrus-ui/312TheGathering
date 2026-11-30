@@ -64,6 +64,30 @@ func TestForgePromptIDsDoNotRepeatAcrossGamesOrRuntimeReplacement(t *testing.T) 
 	}
 }
 
+func TestWebResponseRejectsMismatchedGameBeforeSubmitting(t *testing.T) {
+	h, _, host, _, runtime := modelTestRoom(t)
+	for len(host.Send) > 0 {
+		<-host.Send
+	}
+	request, err := protocol.NewEnvelope(protocol.TypeRulesRespond, protocol.RulesRespond{
+		GameID: "previous-game", PromptID: 1, ResponseID: "$pass",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	request.ID = "from-old-tab"
+	before := runtime.submitted
+	if err := h.handleRulesRespond(host, request); err != nil {
+		t.Fatal(err)
+	}
+	reply := receiveForgeSessionEnvelopes(t, host, 1)[0]
+	var failure protocol.ErrorPayload
+	if reply.Type != protocol.TypeError || reply.ID != request.ID || reply.DecodePayload(&failure) != nil ||
+		failure.Code != protocol.ErrRulesActionRejected || runtime.submitted != before {
+		t.Fatalf("mismatched game reached Forge or was not rejected: %+v", reply)
+	}
+}
+
 func TestForgeBO3ReadyAndTimeoutUseFreshEngineNotManualState(t *testing.T) {
 	handler, dir := newSupervisedForgeHandler(t)
 	r, members := newSupervisedRoom(t, handler, "bo3", protocol.RulesModeForge, protocol.MinMainboardCards+1)

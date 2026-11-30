@@ -99,7 +99,7 @@ async function verify(seat, width) {
     const confirm = panel.getByRole("button", { name: "Confirm", exact: true });
     async function submit(fields) {
       const [[sent]] = await Promise.all([once(events, "answer", { signal: AbortSignal.timeout(6000) }), confirm.click()]);
-      assert.deepEqual(sent, { promptId, responseId: "$submit", ...fields });
+      assert.deepEqual(sent, { gameId, promptId, responseId: "$submit", ...fields });
     }
     const legalNames = ["Dark Ritual", "Ritual of Soot", "Forest", "Island", "Mountain", "Plains", "Swamp",
       "Force of Will", "Counterspell", "Opt", "Ponder", "Duress", "Fatal Push", "Brainstorm", "Sol Ring", "Mana Vault",
