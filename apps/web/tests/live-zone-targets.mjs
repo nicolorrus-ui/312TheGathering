@@ -124,3 +124,77 @@ export async function checkGraveyardCardChoice(ctx) {
     "Relic exiled the chosen card");
   console.log("PASS mandatory singleton non-targeted Relic graveyard choice waited for the player");
 }
+
+export async function checkProcessorChoice(ctx) {
+  const { advance, play, progress } = controls(ctx);
+  const scepter = "Gustha's Scepter", secret = "Scornful Egotist", strangler = "Wasteland Strangler";
+  const owner = await setup(ctx, [scepter]);
+  const processor = ctx.seats.find(p => p !== owner);
+  const source = ctx.field(owner).getByRole("button", { name: scepter, exact: true });
+  await source.click();
+  const menu = owner.page.locator(".ability-menu");
+  await ctx.until(async () => owner.prompt.kind !== "chooseAction" || await menu.isVisible() || owner.game.stack.length,
+    "activate Gustha's Scepter");
+  if (await menu.isVisible()) await menu.getByRole("button", { name: /exile a card from your hand/i }).click();
+  await advance(p => p === owner && ["chooseCards", "chooseBoardTargets"].includes(p.prompt.kind), "Scepter picks a hand card");
+  await ctx.hand(owner).getByRole("button", { name: secret, exact: true }).first().click();
+  if (await ctx.button(owner, "Confirm").isVisible()) await ctx.button(owner, "Confirm").click();
+  const exile = viewer => viewer.game.zones.find(z => z.ownerSeat === owner.seat && z.zone === "exile");
+  await advance(p => p === owner && ownMain(p) && exile(owner).count === 1, "one face-down card in exile");
+  await progress(owner);
+  await advance(p => p === processor && ownMain(p), "processor's first main");
+  for (let i = 0; i < 3; i++) {
+    await play(processor, "Mox Jet");
+    await advance(p => p === processor && ownMain(p), "resolve mana source for Strangler");
+  }
+  const face = exile(owner).cards[0];
+  assert.equal(face.identity?.name, secret, "Scepter's controller may look at the exiled card");
+  function redacted(viewer) {
+    const z = exile(viewer);
+    assert.equal(z.count, 1);
+    assert.ok(z.cards.every(c => !c.identity?.name && !c.oracle));
+  }
+  redacted(processor);
+  redacted(ctx.watch);
+  await play(processor, strangler);
+  const fromExile = p => p === processor && (p.prompt.kind === "chooseCards" ||
+    p.prompt.kind === "chooseBoardTargets" && p.prompt.targets.some(t => t.objectId === face.id));
+  await advance(fromExile, "Strangler chooses a face-down card in exile", { onOther: async p => {
+    const q = p.prompt;
+    if (p === processor && q.kind === "chooseBoardTargets") {
+      const target = q.targets.find(t => t.name === strangler);
+      assert.ok(target, JSON.stringify(q));
+      const dock = ctx.button(p, "Confirm");
+      const confirm = await dock.count() > 0;
+      await ctx.field(p).locator(`[data-card-id="${target.objectId}"][data-choice-id]`).click();
+      if (confirm) await dock.click();
+      return true;
+    }
+    if (p === processor && q.kind === "chooseBoolean") {
+      const yes = q.choices.find(c => /yes|pay|accept/i.test(c.label)) ?? q.choices[0];
+      await ctx.button(p, yes.label).click();
+      return true;
+    }
+  }});
+  const q = processor.prompt;
+  assert.equal(JSON.stringify(q).includes(secret), false, "the private target prompt must redact the printing");
+  const dialog = processor.page.locator(".decision");
+  await dialog.waitFor();
+  assert.equal(await dialog.locator("[data-art-name]").count(), 0);
+  const back = dialog.locator("button[data-choice-id]").filter({ has: processor.page.locator(".choice-card-back") });
+  assert.equal(await back.count(), 1);
+  assert.ok(await back.isEnabled());
+  assert.equal(await owner.page.locator(".decision").count(), 0);
+  assert.equal(await ctx.watch.page.locator(".decision").count(), 0);
+  redacted(processor);
+  redacted(ctx.watch);
+  await back.click();
+  await dialog.getByRole("button", { name: /^(Confirm|Continue)$/ }).click();
+  await advance(p => p === processor && ownMain(p) && !exile(p).count, "the selected opposing card moved to the graveyard");
+  for (const viewer of [owner, processor, ctx.watch]) {
+    await ctx.until(() => viewer.game.zones.some(z => z.ownerSeat === owner.seat && z.zone === "graveyard" &&
+      z.cards.some(c => c.identity?.name === secret)), "the card becomes public when it reaches the graveyard");
+  }
+  assert.ok(ctx.zone(processor, "graveyard").some(c => c.identity?.name === strangler), "the Strangler's -3/-3 resolved");
+  console.log("PASS Wasteland Strangler selected a redacted exile card back and the paid card became public in the graveyard");
+}

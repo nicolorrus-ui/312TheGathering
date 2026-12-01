@@ -9,7 +9,7 @@ import { chromium } from "playwright-core";
 import { importDeck } from "./deck-import.mjs";
 import { checkXAndAbility } from "./live-x-and-ability.mjs";
 import { checkRequiredSpellTargets } from "./live-required-spell-targets.mjs";
-import { checkZoneTargets, checkMixedZoneTargets, checkForcedGraveyardTarget, checkGraveyardCardChoice } from "./live-zone-targets.mjs";
+import { checkZoneTargets, checkMixedZoneTargets, checkForcedGraveyardTarget, checkGraveyardCardChoice, checkProcessorChoice } from "./live-zone-targets.mjs";
 import { checkApnap } from "./live-apnap.mjs";
 import { checkLegacyPriority, legacyPriorityProfiles } from "./live-legacy-priority.mjs";
 import { checkManaPriority, checkSelectedStackYield } from "./live-stack-yield.mjs";
@@ -23,6 +23,7 @@ const browser = await chromium.launch({ executablePath: process.env.CHROMIUM ?? 
   args: ["--no-sandbox", "--disable-dev-shm-usage"] });
 const cases = {
   zoneTargets: "1 Mox Pearl\n1 Plains\n1 Mox Emerald\n1 Memnite\n1 Swords to Plowshares\n1 Pull from Eternity\n1 Reclaim",
+  processorChoice: "2 Gustha's Scepter\n2 Scornful Egotist\n3 Mox Jet\n1 Wasteland Strangler",
   graveyardCardChoice: "1 Island\n1 Relic of Progenitus\n5 Pact of the Titan",
   forcedGraveyardTarget: "3 Mox Sapphire\n1 Island\n1 Archaeomancer\n1 Pact of the Titan\n1 Memnite",
   mixedZoneTargets: "3 Mox Jet\n1 Mox Ruby\n1 Kami of Mourning\n1 Memnite\n1 Lightning Bolt",
@@ -272,7 +273,7 @@ async function gameCase(mode) {
     const check = {
       requiredSpellTargets: checkRequiredSpellTargets,
       zoneTargets: checkZoneTargets, mixedZoneTargets: checkMixedZoneTargets, forcedGraveyardTarget: checkForcedGraveyardTarget,
-      graveyardCardChoice: checkGraveyardCardChoice,
+      graveyardCardChoice: checkGraveyardCardChoice, processorChoice: checkProcessorChoice,
       apnap: checkApnap,
       legacyPriority: checkLegacyPriority,
       xAndAbility: checkXAndAbility, extraTurn: checkExtraTurn, skippedDraw: checkSkippedDraw, doubleStrike: checkDoubleStrike,

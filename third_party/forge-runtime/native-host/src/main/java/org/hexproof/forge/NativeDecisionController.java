@@ -229,6 +229,12 @@ final class NativeDecisionController extends PlayerControllerHuman implements Re
     private volatile boolean graveyardOrExileChoice;
     boolean graveyardOrExileChoice() { return graveyardOrExileChoice; }
 
+    @Override protected boolean tempShowChoiceFace(Card card) {
+        // Face-down exile keeps explicit look permissions across the selection.
+        // addMayLookTemp would permanently grant an additional one in this zone.
+        return !card.isFaceDown() || !card.isInZone(ZoneType.Exile);
+    }
+
     @Override public boolean autoSelectSingleCard(Card card, List<ZoneType> zones) {
         return !graveyardOrExileChoice && !card.isInZone(ZoneType.Graveyard) && !card.isInZone(ZoneType.Exile)
                 && !zones.contains(ZoneType.Graveyard) && !zones.contains(ZoneType.Exile);
@@ -509,7 +515,7 @@ final class NativeDecisionController extends PlayerControllerHuman implements Re
             CardCollection valid, int min, int max, DelayedReveal reveal) {
         if (player == getPlayer()) return super.chooseCardsToDiscardFrom(player, ability, valid, min, max, reveal);
         return deciding(ability, () -> {
-            tempShowCards(valid);
+            tempShowChoiceCandidates(valid);
             if (reveal != null) tempShow(reveal.getCards());
             try {
                 var candidates = forge.game.GameEntityView.getMap(valid);

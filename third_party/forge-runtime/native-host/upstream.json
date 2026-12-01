@@ -5,7 +5,7 @@
   "mainClass": "org.hexproof.forge.NativeHost",
   "patch": {
     "file": "native-hooks.patch",
-    "sha256": "e6f5f00991c73cfd5eefbbd17e85ed8a01959bb5cfc0dfcbaa60486c1251ded5"
+    "sha256": "234f3ff6df790a82199c884a3226435bb6bd22ae97f64cb43634e224e03d74df"
   },
-  "diagnosticSymbolsSha256": "4cf9774135710fd38ab4de7c2e673dc327b67aa839d7401460b869d92f0d5684"
+  "diagnosticSymbolsSha256": "65161d7df742de9a539cee1a5c65d017e8c591484d267346ed962f37df069e7c"
 }

@@ -251,7 +251,8 @@ For battlefield-only choices, click the highlighted permanents and use the prior
 controls to finish. Choosing a card in a graveyard or in exile opens a card
 selection window, including when only one card qualifies. If an effect lets
 you choose from either the battlefield or one of those zones, the window
-shows the eligible cards together.
+shows the eligible cards together. A face-down exiled card appears as a card
+back unless you have permission to look at it.
 Use **Minimize** and **Expand** to inspect the board during a windowed choice.
 
 To name a card or choose a type, enter part of the name in the search field.

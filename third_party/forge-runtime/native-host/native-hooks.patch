@@ -3302,10 +3302,44 @@ index 031f63d579b845f46fce14c70950b4f5a96b104d..4539861c80ad78360f871c9bd2b584e1
              inp.setCancelAllowed(true);
              inp.showAndWait();
 diff --git a/forge-gui/src/main/java/forge/player/PlayerControllerHuman.java b/forge-gui/src/main/java/forge/player/PlayerControllerHuman.java
-index 1b4edcb43c0e71f7ce330a215f50f1abbed4b2ad..cea8db8a34b508448eec1c213f2237671a61cf91 100644
+index 1b4edcb43c0e71f7ce330a215f50f1abbed4b2ad..f5b2a98e24c7c5ae01fe50388bef2b4bc02c7fb7 100644
 --- a/forge-gui/src/main/java/forge/player/PlayerControllerHuman.java
 +++ b/forge-gui/src/main/java/forge/player/PlayerControllerHuman.java
-@@ -586,6 +586,11 @@ public class PlayerControllerHuman extends PlayerController implements IGameCont
+@@ -190,6 +190,15 @@ public class PlayerControllerHuman extends PlayerController implements IGameCont
+         }
+     }
+ 
++    /** Browsing legal candidates need not grant the same visibility as a rules disclosure. */
++    protected boolean tempShowChoiceFace(Card card) { return true; }
++
++    protected void tempShowChoiceCandidates(final Iterable<? extends GameEntity> candidates) {
++        for (GameEntity candidate : candidates) {
++            if (candidate instanceof Card c && tempShowChoiceFace(c)) tempShowCard(c);
++        }
++    }
++
+     private void tempShowCard(final Card c) {
+         if (c == null) {
+             return;
+@@ -493,7 +502,7 @@ public class PlayerControllerHuman extends PlayerController implements IGameCont
+         getGui().setPanelSelection(CardView.get(sa.getHostCard()));
+ 
+         if (useSelectCardsInput(sourceList, sa)) {
+-            tempShowCards(sourceList);
++            tempShowChoiceCandidates(sourceList);
+             final InputSelectCardsFromList sc = new InputSelectCardsFromList(this, min, max, sourceList, sa);
+             sc.setMessage(title);
+             sc.setCancelAllowed(isOptional);
+@@ -502,7 +511,7 @@ public class PlayerControllerHuman extends PlayerController implements IGameCont
+             return new CardCollection(sc.getSelected());
+         }
+ 
+-        tempShowCards(sourceList);
++        tempShowChoiceCandidates(sourceList);
+         GameEntityViewMap<Card, CardView> gameCachechoose = GameEntityView.getMap(sourceList);
+         List<CardView> views = getGui().many(title, localizer.getMessage("lblChosenCards"), min, max,
+                 gameCachechoose.getTrackableKeys(), CardView.get(sa.getHostCard()));
+@@ -586,6 +595,11 @@ public class PlayerControllerHuman extends PlayerController implements IGameCont
          return chooseSingleEntityForEffect(optionList, null, sa, title, true, null, null);
      }
  
@@ -3317,7 +3351,7 @@ index 1b4edcb43c0e71f7ce330a215f50f1abbed4b2ad..cea8db8a34b508448eec1c213f223767
      @Override
      public <T extends GameEntity> T chooseSingleEntityForEffect(final FCollectionView<T> optionList,
                                                                  final DelayedReveal delayedReveal, final SpellAbility sa, final String title, final boolean isOptional,
-@@ -597,7 +602,8 @@ public class PlayerControllerHuman extends PlayerController implements IGameCont
+@@ -597,14 +611,15 @@ public class PlayerControllerHuman extends PlayerController implements IGameCont
              }
              return null;
          }
@@ -3327,7 +3361,33 @@ index 1b4edcb43c0e71f7ce330a215f50f1abbed4b2ad..cea8db8a34b508448eec1c213f223767
              if (delayedReveal != null) {
                  reveal(delayedReveal);
              }
-@@ -1576,20 +1582,15 @@ public class PlayerControllerHuman extends PlayerController implements IGameCont
+             return Iterables.getFirst(optionList, null);
+         }
+ 
+-        tempShow(optionList);
++        tempShowChoiceCandidates(optionList);
+         if (delayedReveal != null) {
+             tempShow(delayedReveal.getCards());
+         }
+@@ -649,7 +664,7 @@ public class PlayerControllerHuman extends PlayerController implements IGameCont
+             tempShow(delayedReveal.getCards());
+         }
+ 
+-        tempShow(optionList);
++        tempShowChoiceCandidates(optionList);
+         if (useSelectCardsInput(optionList, sa)) {
+             final InputSelectEntitiesFromList<T> input = new InputSelectEntitiesFromList<>(this, min, max, optionList, sa);
+             input.setCancelAllowed(min == 0);
+@@ -1217,7 +1232,7 @@ public class PlayerControllerHuman extends PlayerController implements IGameCont
+                     reveal(delayedReveal);
+                 }
+             }
+-            tempShowCards(valid);
++            tempShowChoiceCandidates(valid);
+             if (selectFromDisplay) {
+                 final InputSelectCardsFromList inp = new InputSelectCardsFromList(this, min, max, valid, sa);
+                 inp.setMessage(String.format(localizer.getMessage("lblChooseMinCardToDiscard"), optional ? max : min));
+@@ -1576,20 +1591,15 @@ public class PlayerControllerHuman extends PlayerController implements IGameCont
  
      @Override
      public boolean mulliganKeepHand(final Player mulliganingPlayer, int cardsToReturn) {
