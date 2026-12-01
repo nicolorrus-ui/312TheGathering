@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 Hexproof contributors
 import { useState } from "react";
 import type { Snapshot } from "./protocol";
 
@@ -21,7 +22,7 @@ export function updateRewind(previous: RewindTimeline | undefined, status: Rewin
   if (!previous || status.gameId !== previous.gameId) return previous;
   if (status.status !== "restored") return { ...previous, status };
   const target = previous.points.findIndex(point => point.id === status.pointId);
-  // The restored decision receives a fresh point, even when its board looks identical.
+  // The next snapshot adds the selected point back as the current decision.
   return { ...previous, status, branch: previous.branch + 1, points: previous.points.slice(0, Math.max(0, target)) };
 }
 

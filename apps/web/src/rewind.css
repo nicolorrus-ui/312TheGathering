@@ -1,4 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
+/* SPDX-FileCopyrightText: 2026 Hexproof contributors */
 .rewind-control { position: relative; }
 .rewind-panel { position: absolute; right: 0; top: 100%; z-index: 35; width: min(23rem, 88vw); display: grid; gap: .6rem; }
 .rewind-panel p { margin: 0; }
