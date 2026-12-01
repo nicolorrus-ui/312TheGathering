@@ -53,4 +53,13 @@ assert(channel.snapshot(game, 1));
 assert(channel.publish(choice, 1));
 assert(channel.snapshot({ ...game, gameOver: true }, 2));
 assert(!answer(choice, false));
+// A fresh tab can resume directly on the restored point without a rewind status event.
+channel.close();
+assert(channel.snapshot({ ...game, rewindRequiresInput: true }, 44));
+assert(channel.publish(choice, 44));
+assert(!answer(choice, true));
+assert(answer(choice, false));
+assert(channel.snapshot(game, 45));
+assert(channel.publish({ ...choice, promptId: 9 }, 45));
+assert(answer(channel.prompt, true));
 console.log("PASS publication pairing, game ownership, stale callbacks, manual/auto exclusion, rejection and reconnect");

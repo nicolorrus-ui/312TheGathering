@@ -130,7 +130,8 @@ export function Board({ game, seat, prompt, locked, rejectedAutomation = false, 
       setReviewId(undefined);
     }
   }, [game.gameId, pickerPromptId]);
-  const autoChoice = rejectedAutomation || zonePicker ? undefined : da.responseFor(currentPrompt, game.pendingCast);
+  const requireManual = rejectedAutomation || game.rewindRequiresInput === true;
+  const autoChoice = requireManual || zonePicker ? undefined : da.responseFor(currentPrompt, game.pendingCast);
   const decision = autoChoice ? undefined : currentPrompt;
   const scope = JSON.stringify([game.roomId, game.gameId, seat, spectating]);
   const arc = useRef<HandArcControl>(null);
@@ -193,14 +194,14 @@ export function Board({ game, seat, prompt, locked, rejectedAutomation = false, 
   const myTurn = game.activeSeat === seat;
   const priorityStops = usePriorityStops(game.roomId, online && !game.gameOver, sendPriority, !spectating);
   const priorityControl = usePriorityController({ game, seat, decision: currentPrompt, automaticDecision: !!autoChoice, online: online && !spectating, locked,
-    busy: cardInMotion || !!decision && actionMenu?.promptId === decision.promptId, rejected: rejectedAutomation, ...priorityStops });
+    busy: cardInMotion || !!decision && actionMenu?.promptId === decision.promptId, rejected: requireManual, ...priorityStops });
   const autoResponse = autoChoice ?? priorityControl.autoResponse;
   useEffect(() => {
-    if (currentPrompt && online && !locked && !rejectedAutomation && autoResponse) {
+    if (currentPrompt && online && !locked && !requireManual && autoResponse) {
       const sent = answer(currentPrompt, autoResponse, true);
       if (sent && autoChoice) da.pinOrder(currentPrompt);
     }
-  }, [currentPrompt, online, locked, rejectedAutomation, autoResponse, answer]);
+  }, [currentPrompt, online, locked, requireManual, autoResponse, answer]);
   const hidePass = Boolean(priorityControl.passing || priorityControl.continuing);
   const owner = game.players.find((player) => player.seat === seat);
   const opponent = game.players.find((player) => player.seat !== seat);

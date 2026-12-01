@@ -71,7 +71,8 @@ export class DecisionChannel {
   }
 
   answer(prompt: Prompt, response: Response, automatic: boolean, send: (payload: object) => string | undefined) {
-    if (this.prompt !== prompt || !prompt.supported || this.inFlight || (automatic && this.rejected === prompt.promptId)) return false;
+    if (this.prompt !== prompt || !prompt.supported || this.inFlight) return false;
+    if (automatic && (this.game?.rewindRequiresInput || this.rejected === prompt.promptId)) return false;
     const request = send({ ...response, gameId: prompt.gameId, promptId: prompt.promptId });
     if (!request) return false;
     this.inFlight = { prompt, request };

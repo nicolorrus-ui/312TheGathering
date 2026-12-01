@@ -16,8 +16,8 @@ try {
   const players = ["Alice", "Bob"].map((name, seat) => ({ name, seat, life: 20, manaPool: [], status: "playing" }));
   let socket, gameId = "game-1", promptId = 0;
   function send(type, payload, id) { socket.send(JSON.stringify({ type, payload, id })); }
-  function snapshot() {
-    send("rules.snapshot", { roomId, gameId, turn: 2, activeSeat: 0, prioritySeat: 0, step: "main1", players, zones: [], stack: [], gameOver: false });
+  function snapshot(rewindRequiresInput = false) {
+    send("rules.snapshot", { roomId, gameId, rewindRequiresInput, turn: 2, activeSeat: 0, prioritySeat: 0, step: "main1", players, zones: [], stack: [], gameOver: false });
   }
   await page.routeWebSocket("**/ws", route => {
     socket = route;
@@ -77,6 +77,16 @@ try {
   await panel.getByRole("button", { name: "Mountain" }).click();
   await outcome(confirm, { cardIds: ["card-1"] });
   assert.equal(answers.length, 2, "one automatic attempt, one manual resubmission");
+
+  // A reconnect can receive a restored snapshot without the original vote.
+  // The first decision stays visible despite a proven automatic response.
+  snapshot(true);
+  show(forced);
+  await assertManual();
+  await panel.getByRole("button", { name: "Mountain" }).click();
+  await outcome(confirm, { cardIds: ["card-1"] });
+  snapshot();
+  await outcome(() => show(forced), { cardIds: ["card-1"] });
 
   show(triggers);
   await assertManual();
