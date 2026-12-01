@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState, type CSSProperties } from "react";
 import { createRoot } from "react-dom/client";
+import { ManualBoard } from "./ManualBoard";
 import { Board } from "./Board";
 import { CardImages } from "./CardImages";
 import { CubeEvent, isClubCube } from "./CubeEvent";
@@ -15,6 +16,9 @@ import { deckStorage, normalizeCardName, printingKey, readDecks } from "./decks"
 import { formatLabel, formats, type Deck, type DeckFormat, type GameMetadata, type RulesCrashReport, type RulesPriority } from "./protocol";
 import { useSession } from "./session";
 import { Tournaments } from "./Tournaments";
+import { ReplayLibrary } from "./ReplayLibrary";
+import { RewindControls } from "./RewindControls";
+import "./rewind.css";
 import { Watch } from "./Watch";
 import "./style.css";
 
@@ -59,11 +63,12 @@ function Lobby({ session }: { session: Session }) {
   const [password, setPassword] = useState("");
   const [roomId, setRoomId] = useState(() => new URLSearchParams(location.search).get("room") ?? "");
   const [matchMode, setMatchMode] = useState("bo1");
+  const [mode, setMode] = useState<"forge" | "manual">("forge");
   const [practice, setPractice] = useState(false);
   const [live, setLive] = useState(false);
   const [deckFormat, setDeckFormat] = useState<DeckFormat>("modern");
-  const blocked = session.connection !== "online" || !session.welcome?.forgeRulesAvailable;
-  const broadcast = !practice && live;
+  const blocked = session.connection !== "online" || (tab === "create" && mode === "forge" && !session.welcome?.forgeRulesAvailable);
+  const broadcast = mode === "forge" && !practice && live;
   return <section className="panel duel-lobby">
     <div className="tabs"><button type="button" aria-pressed={tab === "create"} onClick={() => { setTab("create"); setPassword(""); }}>Create room</button>
       <button type="button" aria-pressed={tab === "join"} onClick={() => { setTab("join"); setPassword(""); }}>Join room</button>
@@ -72,12 +77,17 @@ function Lobby({ session }: { session: Session }) {
     <form onSubmit={(event) => {
       event.preventDefault();
       if (tab === "join") session.send("room.join", { roomId, password, asSpectator: false });
-      else session.send("room.create", { name, password: practice ? "" : password, deckFormat, matchMode: practice ? "bo1" : matchMode, practice, format: "modern", rulesMode: "forge",
+      else session.send("room.create", { name, password: practice ? "" : password, deckFormat, matchMode: practice ? "bo1" : matchMode, practice, format: "modern", rulesMode: mode,
         maxSeats: 2, allowSpectators: broadcast, spectatorsSeeHands: broadcast, cardLoadMode: "background" });
     }}>
       {tab === "create" ? <>
         <label>Room name<input required maxLength={128} value={name} onChange={(event) => setName(event.target.value)} /></label>
-        <label>Opponent<select value={practice ? "practice" : "player"} onChange={(event) => setPractice(event.target.value === "practice")}>
+        <label>Rules<select value={mode} onChange={event => {
+          const manual = event.target.value === "manual";
+          setMode(manual ? "manual" : "forge");
+          if (manual) setPractice(false);
+        }}><option value="forge">Forge rules</option><option value="manual">Manual tabletop</option></select></label>
+        <label>Opponent<select disabled={mode === "manual"} value={practice ? "practice" : "player"} onChange={(event) => setPractice(event.target.value === "practice")}>
           <option value="player">Another player</option><option value="practice">Practice opponent</option>
         </select></label>
         <div className="form-row"><label>Format<select aria-label="Format" value={deckFormat} onChange={(event) => setDeckFormat(event.target.value as DeckFormat)}>
@@ -88,7 +98,7 @@ function Lobby({ session }: { session: Session }) {
       </> : <label>Room code<input required minLength={6} maxLength={6} value={roomId} onChange={(event) => setRoomId(event.target.value.toUpperCase())} /></label>}
       {(tab === "join" || !practice) && <label>Room password<input required type="password" maxLength={72} value={password} autoComplete="off"
         onChange={(event) => setPassword(event.target.value)} /></label>}
-      {tab === "create" && !practice && <div>
+      {tab === "create" && mode === "forge" && !practice && <div>
         <label className="checkbox"><input type="checkbox" checked={live} onChange={(event) => setLive(event.target.checked)}
           aria-describedby="live-mode-details" /> Live mode</label>
         <small id="live-mode-details">This room appears in Watch live. Viewers can see both hands, decklists and remaining library counts.</small>
@@ -151,8 +161,8 @@ function RoomPanel({ session, decks }: { session: Session; decks: Deck[] }) {
   const choices = imported ? [...decks, imported] : decks;
   const deck = choices.find((item) => item.id === selected);
   const online = session.connection === "online";
-  const forgeAvailability = useForgeAvailability(online);
-  const waitingForForge = !ownSeat?.ready && forgeAvailability !== "ready";
+  const forgeAvailability = useForgeAvailability(online && room.rulesMode !== "manual");
+  const waitingForForge = room.rulesMode !== "manual" && !ownSeat?.ready && forgeAvailability !== "ready";
   const invite = new URL(location.pathname, location.origin);
   invite.searchParams.set("room", room.roomId);
   function submitDeck(chosen: Deck) {
@@ -160,8 +170,9 @@ function RoomPanel({ session, decks }: { session: Session; decks: Deck[] }) {
       format: "modern", deckFormat: room.deckFormat });
   }
   return <section className="panel duel-room">
-    <header><div><h2>{room.name}</h2><small>{formatLabel(room.deckFormat)} · {room.matchMode.toUpperCase()}</small></div>
+    <header><div><h2>{room.name}</h2><small>{room.rulesMode === "manual" && "Manual tabletop · "}{formatLabel(room.deckFormat)} · {room.matchMode.toUpperCase()}</small></div>
       <button className="quiet" type="button" onClick={() => session.send("room.leave")} disabled={!online}>Leave</button></header>
+    {room.rulesMode !== "manual" && <p>Finished Forge match replays show both hands to the original players.</p>}
     {!room.tournamentId && !room.aiSource && <div className="room-code"><span>Room code</span><strong>{room.roomId}</strong>
       <button type="button" className="quiet" onClick={async () => {
         try { await navigator.clipboard.writeText(invite.href); setCopied(true); }
@@ -241,6 +252,7 @@ function PlayerApp() {
   const send = session.send;
   const sendPriority = useCallback((preference: RulesPriority) => { send("rules.priority", preference); }, [send]);
   const [name, setName] = useState("");
+  const [replaysOpen, setReplaysOpen] = useState(false);
   const [decks, setDecks] = useState(readDecks);
   const [deckScreen, setDeckScreen] = useState(false);
   const [section, setSection] = useState<"duels" | "cube" | "tournaments">(() => {
@@ -262,11 +274,16 @@ function PlayerApp() {
     localStorage.setItem(deckStorage, JSON.stringify(next));
     setDecks(next);
   }
+  if (replaysOpen && (!matchSection || session.metadata?.result?.matchFinished))
+    return <ReplayLibrary online={online} library={session.replayLibrary} close={() => setReplaysOpen(false)} />;
   return <>
     <header className="topbar">
       <a className="brand" href={location.pathname}><span className="brand-mark" aria-hidden="true"></span>312<span>TheGathering</span></a>
+      {(!matchSection || session.metadata?.result?.matchFinished) && <button className="quiet" onClick={() => setReplaysOpen(true)}>Match replays</button>}
       {session.identity && <div className="account"><span className={`connection ${session.connection}`}>{session.connection}</span>
         <span>{session.identity}</span>
+        {matchSection && session.game && !session.game.gameOver && session.seat !== undefined && session.rewind?.gameId === session.game.gameId &&
+          <RewindControls timeline={session.rewind} seat={session.seat} online={online} send={send} />}
         {matchSection && session.room?.allowSpectators && session.room.spectatorsSeeHands &&
           <WatchInvite key={session.room.roomId} roomId={session.room.roomId} />}
         {matchSection && <button type="button" className="quiet" disabled={!online} onClick={() => {
@@ -300,12 +317,13 @@ function PlayerApp() {
       </section>
     </main> : session.resuming && !session.room ? <main className="shell"><p role="status">Reconnecting to your duel…</p></main>
       : sideboard && session.metadata ? <main className="shell"><Sideboard metadata={session.metadata} session={session} /></main>
-      : matchSection && session.game && session.seat !== undefined ? <Board key={session.game.gameId} game={session.game}
-        seat={session.seat} prompt={session.prompt} rejectedAutomation={Boolean(session.prompt && session.rejectedPrompt === session.prompt.promptId)} locked={!online || awaitingDecision}
+      : matchSection && session.manual && session.seat !== undefined ? <ManualBoard key={session.manual.roomId + "-" + session.manual.gameNumber} session={session} game={session.manual} seat={session.seat} />
+      : matchSection && session.game && session.seat !== undefined ? <Board key={session.game.gameId + "/" + (session.rewind?.branch ?? 0)} game={session.game}
+        seat={session.seat} prompt={session.prompt} rejectedAutomation={Boolean(session.prompt && session.rejectedPrompt === session.prompt.promptId)} locked={!online || awaitingDecision || session.rewind?.status?.status === "pending"}
         metadata={session.metadata} answer={session.answer} online={online} sendPriority={sendPriority}
         tournamentTable={tournamentTable}
         back={() => session.send(tournamentTable ? "room.leave" : "game.return_to_room")} />
-      : session.room && session.room.phase !== "waiting" ? <main className="shell"><p role="status">Starting Forge…</p></main>
+      : session.room && session.room.phase !== "waiting" ? <main className="shell"><p role="status">{session.room.rulesMode === "manual" ? "Opening tabletop…" : "Starting Forge…"}</p></main>
       : <main className={cube && !deckScreen ? "shell cube-shell" : "shell"}><div className="lobby-title">
           <h1>{deckScreen ? "Deck builder" : session.room ? "Duel room" : cube ? "Cube" : activeSection === "tournaments" ? "Tournaments" : "Club lobby"}</h1></div>
         <nav className="tabs lobby-nav" aria-label="Club lobby">

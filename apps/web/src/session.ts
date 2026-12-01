@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import type { LibraryRequest, LibraryView, ManualGame } from "./manualTable";
+import { useReplayLibrary } from "./useReplayLibrary";
+import { rememberDecision, updateRewind, type RewindTimeline, type RewindStatus } from "./RewindControls";
 import { DecisionChannel } from "./decisionChannel";
 import { protocol, type Envelope, type GameMetadata, type LimitedSnapshot, type Prompt, type Response, type Room, type RulesCrashReport, type ServerError, type Snapshot, type Tournament, type Welcome } from "./protocol";
 
@@ -9,7 +12,8 @@ const activeRoomStorage = "hexproof-club.active-room.v1";
 type Identity = { name: string; resumeToken?: string; roomId?: string };
 type Connection = "idle" | "connecting" | "online" | "offline";
 type SessionState = { connection: Connection; welcome?: Welcome; seat?: number; room?: Room;
-  resuming?: boolean; pendingReady?: string;
+  rewind?: RewindTimeline; resuming?: boolean; pendingReady?: string;
+  manual?: ManualGame; libraryView?: LibraryView; libraryRequest?: LibraryRequest; pendingLibrary?: boolean;
   game?: Snapshot; prompt?: Prompt; metadata?: GameMetadata; error?: string; crash?: RulesCrashReport;
   dismissedCrashId?: string; awaiting?: number; rejectedPrompt?: number; tournament?: Tournament; limited?: LimitedSnapshot;
   pendingPick?: string; limitedReply?: { id: string; ok: boolean } };
@@ -69,6 +73,9 @@ export function useSession() {
     return id;
   }, []);
 
+  const replayLibrary = useReplayLibrary(send);
+  const { receive: receiveReplay, interrupt: interruptReplay } = replayLibrary;
+
   const enterTournament = useCallback((id: string) => {
     const tournamentId = id.trim().toUpperCase();
     const name = latestIdentity.current?.name;
@@ -101,6 +108,7 @@ export function useSession() {
       current.onmessage = ({ data }) => {
         if (closing || current !== socket.current) return;
         const envelope = JSON.parse(data) as Envelope;
+        if (receiveReplay(envelope)) return;
         const payload = envelope.payload;
         switch (envelope.type) {
           case "session.welcome": {
@@ -203,7 +211,7 @@ export function useSession() {
             currentRoom.current = room.roomId;
             if (room.phase === "waiting") channel.current.close();
             setState((previous) => ({ ...previous, room,
-              ...(room.phase === "waiting" ? { game: undefined, prompt: undefined, metadata: undefined } : {}) }));
+              ...(room.phase === "waiting" ? { game: undefined, prompt: undefined, metadata: undefined, manual: undefined, libraryView: undefined, libraryRequest: undefined, pendingLibrary: false } : {}) }));
             break;
           }
           case "player.ready_changed":
@@ -215,7 +223,7 @@ export function useSession() {
             break;
           case "game.returned_to_room":
             channel.current.close();
-            setState((previous) => ({ ...previous, game: undefined, prompt: undefined, metadata: undefined, awaiting: undefined }));
+            setState((previous) => ({ ...previous, game: undefined, prompt: undefined, metadata: undefined, awaiting: undefined, manual: undefined, libraryView: undefined, libraryRequest: undefined, pendingLibrary: false }));
             break;
           case "room.left":
           case "room.disbanded":
@@ -225,9 +233,21 @@ export function useSession() {
             channel.current.close();
             setState((previous) => ({ connection: previous.connection, welcome: previous.welcome, tournament: previous.tournament, limited: previous.limited }));
             break;
+          case "rules.rewind_status": {
+            const status = payload as RewindStatus;
+            if (status.roomId !== currentRoom.current || status.gameId !== channel.current.game?.gameId) break;
+            if (status.status === "restored") channel.current.close();
+            setState(previous => ({ ...previous, rewind: updateRewind(previous.rewind, status),
+              ...(status.status === "restored" ? { prompt: undefined, awaiting: undefined, rejectedPrompt: undefined } : {}) }));
+            break;
+          }
           case "rules.snapshot": {
             const game = payload as Snapshot;
             if (currentRoom.current !== game.roomId || !channel.current.snapshot(game, envelope.seq)) break;
+            setState(previous => {
+              const rewind = rememberDecision(previous.rewind, game);
+              return rewind === previous.rewind ? previous : { ...previous, rewind };
+            });
             const prompt = channel.current.prompt;
             // A paired read-only refresh of the same decision must not unmount
             // its form and discard the player's unsubmitted input.
@@ -247,9 +267,36 @@ export function useSession() {
           case "rules.responded":
             // Keep the gate locked until the next authoritative publication.
             break;
-          case "game.snapshot":
-            setState((previous) => ({ ...previous, metadata: payload as GameMetadata }));
+          case "game.snapshot": {
+            const game = payload as GameMetadata;
+            if (game.roomId !== currentRoom.current) break;
+            setState(previous => {
+              if (previous.room?.rulesMode !== "manual") return { ...previous, metadata: game };
+              const reset = previous.manual?.gameNumber !== game.gameNumber || game.result;
+              return { ...previous, metadata: game, manual: game as ManualGame,
+                ...(reset ? { libraryView: undefined, libraryRequest: undefined, pendingLibrary: false } : {}) };
+            });
             break;
+          }
+          case "game.zone_dump_pending":
+          case "game.zone_dump_requested":
+          case "game.zone_dump_responded":
+          case "game.zone_dumped":
+          case "game.library_view_resolved": {
+            const roomId = (payload as { roomId: string }).roomId;
+            if (roomId !== currentRoom.current) break;
+            setState(previous => {
+              if (!previous.manual || previous.manual.result) return previous;
+              switch (envelope.type) {
+                case "game.zone_dump_requested": return { ...previous, libraryRequest: payload as LibraryRequest };
+                case "game.zone_dump_pending": return { ...previous, pendingLibrary: true };
+                case "game.zone_dump_responded": return { ...previous, libraryRequest: undefined };
+                case "game.zone_dumped": return { ...previous, pendingLibrary: false, libraryView: payload as LibraryView };
+                default: return { ...previous, libraryView: undefined };
+              }
+            });
+            break;
+          }
           case "error": {
             const error = payload as ServerError;
             const entry = enteringEvent.current;
@@ -289,7 +336,7 @@ export function useSession() {
               });
               break;
             }
-            setState((previous) => ({ ...previous, error: describeError(error),
+            setState((previous) => ({ ...previous, error: describeError(error), pendingLibrary: false,
               pendingReady: envelope.id === previous.pendingReady ? undefined : previous.pendingReady,
               rejectedPrompt, awaiting: failedDecision ? undefined : previous.awaiting }));
             break;
@@ -298,8 +345,9 @@ export function useSession() {
       };
       current.onclose = () => {
         if (closing || socket.current !== current) return;
+        interruptReplay();
         channel.current.disconnect();
-        setState((previous) => ({ ...previous, connection: "offline", prompt: undefined, awaiting: undefined, rejectedPrompt: undefined }));
+        setState((previous) => ({ ...previous, connection: "offline", libraryView: undefined, libraryRequest: undefined, pendingLibrary: false, prompt: undefined, awaiting: undefined, rejectedPrompt: undefined }));
         if (refused) return;
         retry = setTimeout(connect, delay);
         delay = Math.min(delay * 2, 4000);
@@ -308,12 +356,13 @@ export function useSession() {
     connect();
     return () => {
       closing = true;
+      interruptReplay();
       clearTimeout(retry);
       channel.current.close();
       socket.current = null;
       activeSocket?.close();
     };
-  }, [identity, remember, send, enterTournament]);
+  }, [identity, remember, send, enterTournament, receiveReplay, interruptReplay]);
 
   function enter(name: string) {
     const next = { name: name.trim() };
@@ -339,7 +388,8 @@ export function useSession() {
     return true;
   }, [send]);
 
-  return { ...state, identity: identity?.name, enter, forget, send, setReady, answer, enterTournament,
+  return { ...state, replayLibrary, identity: identity?.name, enter, forget, send, setReady, answer, enterTournament,
+    closeLibrary: () => setState(previous => ({ ...previous, libraryView: undefined })),
     clearCrash: () => setState((previous) => ({ ...previous, crash: undefined, dismissedCrashId: previous.crash?.reportId })),
     clearError: () => setState((previous) => ({ ...previous, error: undefined })) };
 }

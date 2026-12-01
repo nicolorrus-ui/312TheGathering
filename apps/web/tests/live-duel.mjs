@@ -463,10 +463,10 @@ async function testForgeBoundaryWithoutBrowser(roomId) {
     for (const type of forbidden) send(type, type);
     const room = { name: "Invalid test", format: "modern", deckFormat: "custom", matchMode: "bo1",
       maxSeats: 2, allowSpectators: false, spectatorsSeeHands: false, rulesMode: "forge", password: "fixture" };
-    send("room.create", "manual", { ...room, rulesMode: "manual" });
+    send("room.create", "manual-practice", { ...room, rulesMode: "manual", practice: true });
     send("room.create", "multiplayer", { ...room, maxSeats: 4 });
     send("room.join", "spectator", { roomId, asSpectator: true, password: "correct room password" });
-    for (const id of [...forbidden, "manual", "multiplayer", "spectator"]) {
+    for (const id of [...forbidden, "manual-practice", "multiplayer", "spectator"]) {
       const reply = await until(() => messages.find((item) => item.id === id), id);
       assert.equal(reply.type, "error", id);
     }
