@@ -406,6 +406,7 @@
         {"name": "cards", "type": "array", "required": true, "items": {"type": "object", "ref": "RulesPromptCard"}},
         {"name": "scryDestinations", "type": "array", "required": true, "items": {"type": "string"}},
         {"name": "includesOtherZones", "type": "boolean", "required": false},
+        {"name": "graveyardOrExileChoice", "type": "boolean", "required": false},
         {"name": "replacementOrder", "type": "boolean", "required": false},
         {"name": "orderItems", "type": "array", "required": true, "items": {"type": "object", "ref": "RulesPromptOrderItem"}},
         {"name": "contextCards", "type": "array", "required": true, "items": {"type": "object", "ref": "RulesPromptCard"}},

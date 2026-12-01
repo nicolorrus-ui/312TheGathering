@@ -1,0 +1,49 @@
+{
+  "type": "rules.prompt",
+  "payload": {
+    "roomId": "ABCDEF",
+    "gameId": "ABCDEF-1",
+    "pending": true,
+    "promptId": 93,
+    "kind": "chooseBoardTargets",
+    "supported": true,
+    "title": "Choose target instant or sorcery card in your graveyard",
+    "detail": "",
+    "options": [],
+    "choices": [],
+    "cards": [],
+    "scryDestinations": [],
+    "orderItems": [],
+    "contextCards": [],
+    "contextTargets": [],
+    "contextText": "",
+    "requiredSelections": 0,
+    "minCardSelections": 0,
+    "maxCardSelections": 0,
+    "targets": [
+      {
+        "responseId": "target:0",
+        "kind": "card",
+        "label": "Lightning Bolt",
+        "objectId": "card-17",
+        "name": "Lightning Bolt",
+        "setCode": "M11",
+        "collectorNumber": "149"
+      }
+    ],
+    "combatSources": [],
+    "combatTargets": [],
+    "damageTargets": [],
+    "totalDamage": 0,
+    "damageDeathtouch": false,
+    "minSelections": 1,
+    "maxSelections": 1,
+    "cancellable": false,
+    "minChoiceTotal": 0,
+    "maxChoiceTotal": 0,
+    "minNumber": 0,
+    "maxNumber": 0,
+    "includesOtherZones": true,
+    "graveyardOrExileChoice": true
+  }
+}

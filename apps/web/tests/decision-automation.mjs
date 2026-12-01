@@ -26,6 +26,7 @@ for (const [label, prompt] of Object.entries({
   alternative: { ...target, targets: [...target.targets, { responseId: "target:13" }] },
   stage: { ...target, options: [{ responseId: "$done" }] }, cancel: { ...target, cancellable: true },
   orderedSelection: { ...cards, unorderedSelection: undefined },
+  graveyardOrExile: { ...target, graveyardOrExileChoice: true },
   multipleZones: { ...target, includesOtherZones: true },
   search: { ...mode, searchKind: "type" }, name: { ...mode, legalNames: ["Island"] },
   optionalOrder: { ...cards, minCardSelections: 1 }, readOnly: { ...cards, cards: [{ id: "c1", readOnly: true }, { id: "c2" }] },

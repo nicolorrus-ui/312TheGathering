@@ -243,6 +243,11 @@
           "required": false
         },
         {
+          "name": "graveyardOrExileChoice",
+          "type": "boolean",
+          "required": false
+        },
+        {
           "name": "replacementOrder",
           "type": "boolean",
           "required": false

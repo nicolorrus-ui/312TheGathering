@@ -26,6 +26,7 @@ func TestNativeForcedSelectionRequiresCompleteTypedProof(t *testing.T) {
 		func(p *protocol.RulesPrompt) { p.RevealChoice = true },
 		func(p *protocol.RulesPrompt) { p.Cancellable = true },
 		func(p *protocol.RulesPrompt) { p.IncludesOtherZones = true },
+		func(p *protocol.RulesPrompt) { p.GraveyardOrExile = true },
 		func(p *protocol.RulesPrompt) { p.Options = []protocol.RulesPromptOption{{ResponseID: "$other"}} },
 	} {
 		alternate := prompt

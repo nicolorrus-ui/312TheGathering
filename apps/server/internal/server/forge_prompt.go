@@ -177,6 +177,7 @@ func projectedRulesPrompt(roomID, gameID string,
 	// for every non-scry decision, including the opening dice/mulligan prompt.
 	prompt.ScryDestinations = append([]string{}, view.ScryDestinations...)
 	prompt.IncludesOtherZones = view.IncludesOtherZones
+	prompt.GraveyardOrExile = view.GraveyardOrExile
 	prompt.OrderKind = view.OrderKind
 	prompt.ReplacementOrder = view.ReplacementOrder
 	prompt.RevealChoice = view.RevealChoice

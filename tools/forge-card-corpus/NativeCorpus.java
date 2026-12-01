@@ -296,6 +296,9 @@ public final class NativeCorpus {
         JsonArray selected = new JsonArray();
         switch (type) {
             case "payManaCost":
+                if (input.get("canConfirmFromPool").getAsBoolean()) {
+                    out = object("type", "pay"); out.addProperty("auto", false); return out;
+                }
                 if (input.get("canAutoPay").getAsBoolean()) {
                     out = object("type", "pay"); out.addProperty("auto", true); return out;
                 }

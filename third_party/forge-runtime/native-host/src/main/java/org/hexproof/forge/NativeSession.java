@@ -370,8 +370,10 @@ final class NativeSession implements AutoCloseable {
         if (nativeActionQueued) return;
         String kind = text(input, "type", "");
         if ((kind.equals("chooseBoardTargets") || kind.equals("chooseCards"))
-                && owner.getController() instanceof NativeDecisionController controller && controller.includesOtherZones())
-            input.addProperty("includesOtherZones", true);
+                && owner.getController() instanceof NativeDecisionController controller) {
+            if (controller.includesOtherZones()) input.addProperty("includesOtherZones", true);
+            if (controller.graveyardOrExileChoice()) input.addProperty("graveyardOrExileChoice", true);
+        }
         capture(owner);
         JsonObject envelope = object("decidingPlayerId", playerId(decisionOwner(owner)));
         envelope.addProperty("promptId", ++serial);

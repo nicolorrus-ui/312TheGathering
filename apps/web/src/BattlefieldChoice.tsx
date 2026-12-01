@@ -4,6 +4,16 @@ import { useEffect, useRef, type RefObject, type MouseEvent } from "react";
 import type { Prompt, Response, Snapshot } from "./protocol";
 import { PromptContext } from "./Decisions";
 
+export function requiresZonePicker(prompt: Prompt | undefined, game: Snapshot) {
+  if (!prompt?.supported || (prompt.kind !== "chooseCards" && prompt.kind !== "chooseBoardTargets")) return false;
+  if (prompt.graveyardOrExileChoice) return true;
+  // Some generic Forge selectors identify their objects without declaring a
+  // zone scope. Use IDs from the viewer's snapshot, never names or rules text.
+  const ids = prompt.kind === "chooseCards" ? new Set(prompt.cards.map(card => card.id))
+    : new Set(prompt.targets.filter(target => target.kind === "card").map(target => target.objectId));
+  return game.zones.some(zone => (zone.zone === "graveyard" || zone.zone === "exile") && zone.cards.some(card => ids.has(card.id)));
+}
+
 export function battlefieldChoice(prompt: Prompt | undefined, game: Snapshot) {
   if (!prompt?.supported || prompt.revealChoice || !["chooseBoardTargets", "chooseCards", "mulliganPutBack"].includes(prompt.kind)) return;
   const physical = new Set<string>();

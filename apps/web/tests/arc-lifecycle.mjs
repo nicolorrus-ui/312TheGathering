@@ -193,8 +193,8 @@ export async function checkArcLifecycle({ page, game, send, prompt, responses })
     assert.deepEqual(await observed(), sorted);
     assert.equal(responses.length, sent);
   } finally { await cdp.detach(); }
-  // The original zone viewer also acts as a selection surface for Forge. A
-  // card whose proactive cast moved into the arc can still be a target or cost.
+  // The chooser uses the actual graveyard object even when its casting option
+  // also appears in the hand strip. The copy in the arc remains inert.
   update([a]);
   await select(a.id).waitFor();
   for (const kind of ["chooseBoardTargets", "chooseCards"]) {
@@ -204,14 +204,14 @@ export async function checkArcLifecycle({ page, game, send, prompt, responses })
       targets: [{ kind: "card", objectId: a.objectId, responseId: "grave-target", label: "Faithless Looting" }],
     } : { minCardSelections: 1, maxCardSelections: 1, includesOtherZones: true,
       cards: [{ id: a.objectId, name: "Faithless Looting" }] });
-    await page.getByRole("status", { name: "Battlefield choice" }).waitFor();
+    const picker = page.locator(".decision");
+    const choice = picker.getByRole("button", { name: "Faithless Looting", exact: true });
+    await choice.waitFor();
     assert.equal(await select(a.id).getAttribute("data-actionable"), "false");
-    await page.locator('.zone-button[data-motion-zone="graveyard"][data-seat="0"]').click();
-    const viewer = page.getByRole("region", { name: "Zone contents" });
-    const choice = viewer.locator(`[data-card-id="${a.objectId}"]`);
-    assert.equal(await choice.getAttribute("data-actionable"), "true");
     const before = responses.length;
     await choice.click();
+    assert.equal(responses.length, before);
+    await picker.getByRole("button", { name: "Confirm", exact: true }).click();
     await frames(2);
     assert.equal(responses.length, before + 1);
     assert.deepEqual(target ? responses.at(-1).targetIds : responses.at(-1).cardIds, [target ? "grave-target" : a.objectId]);

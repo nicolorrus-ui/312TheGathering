@@ -12,10 +12,11 @@ const card = (id, name, seat) => ({ id, identity: { name }, visible: true, owner
 const mine = card("card-1", "Temple Garden", 0), theirs = card("card-2", "Temple Garden", 1);
 mine.land = theirs.land = true;
 const bear = card("card-3", "Grizzly Bears", 1), bolt = card("card-4", "Lightning Bolt", 1);
-const grave = card("card-5", "Slitherhead", 0);
+const grave = card("card-5", "Slitherhead", 0), exiled = card("card-6", "Lightning Helix", 1);
 const normalHand = ["hand-a", "hand-b", "hand-c"].map(id => card(id, "Island", 0));
 const zones = [
   { ownerSeat: 0, zone: "hand", cards: normalHand, count: normalHand.length },
+  { ownerSeat: 1, zone: "exile", cards: [exiled], count: 1 },
   { ownerSeat: 0, zone: "graveyard", cards: [grave], count: 1 },
   { ownerSeat: 0, zone: "battlefield", cards: [mine], count: 1 },
   { ownerSeat: 1, zone: "battlefield", cards: [theirs, bear], count: 2 },
@@ -107,16 +108,31 @@ async function exercise(touch) {
   await select(page.getByRole("button", {name: "Target Bob"}));
   await answer(dock.getByRole("button", { name: "Confirm" }), { targetIds: [player.responseId] });
 
-  // The permission projection never becomes a target or cost selection.
-  for (const isCost of [false, true]) {
-    const fields = isCost ? { includesOtherZones: true, minCardSelections: 1, maxCardSelections: 1, cards: [candidate(grave)] }
-      : { minSelections: 1, maxSelections: 1, targets: [target(grave, "target:grave")] };
-    await prompt(isCost ? "chooseCards" : "chooseBoardTargets", fields, true);
+  // A graveyard or exile card is selected in the decision window, even with a
+  // single legal answer or a duplicate in the special-playables hand strip.
+  const viewer = page.getByRole("region", { name: "Zone contents" });
+  await select(page.locator('.zone-button[data-motion-zone="graveyard"][data-seat="0"]'));
+  await viewer.waitFor();
+  for (const [kind, object] of [["chooseBoardTargets", grave], ["chooseCards", exiled]]) {
+    const isCard = kind === "chooseCards", id = isCard ? object.id : "target:grave";
+    const selected = isCard ? { cardIds: [id] } : { targetIds: [id] };
+    const fields = isCard ? { unorderedSelection: true, minCardSelections: 1, maxCardSelections: 1, cards: [candidate(object)] }
+      : { minSelections: 1, maxSelections: 1, targets: [target(object, id)] };
+    await prompt(kind, { ...fields, forcedResponse: { responseId: "$submit", ...selected } }, false);
+    assert.equal(await viewer.count(), 0, "an already-open zone must not cover the picker");
     assert.equal(await page.locator('.own-hand [data-card-id="card-5"]').getAttribute("data-actionable"), "false");
-    await select(page.locator('.zone-button[data-motion-zone="graveyard"][data-seat="0"]'));
-    const viewer = page.getByRole("region", { name: "Zone contents" });
-    await answer(viewer.getByRole("button", { name: grave.identity.name, exact: true }), isCost ? { cardIds: [grave.id] } : { targetIds: ["target:grave"] });
+    await select(panel.getByRole("button", { name: object.identity.name, exact: true }));
+    await answer(panel.getByRole("button", { name: "Confirm", exact: true }), selected);
   }
+  await prompt("chooseBoardTargets", { minSelections: 0, maxSelections: 1,
+    targets: [target(theirs, "target:permanent"), target(exiled, "target:exiled"), player] }, false);
+  assert.equal(await table(theirs).getAttribute("data-actionable"), "false");
+  assert(await page.getByRole("button", { name: "Target Bob" }).isDisabled());
+  await answer(panel.getByRole("button", { name: "Confirm", exact: true }), { targetIds: [] });
+  await prompt("chooseCards", { graveyardOrExileChoice: true, includesOtherZones: true,
+    minCardSelections: 0, maxCardSelections: 1, cards: [candidate(bear), candidate(bolt)] }, false);
+  await select(panel.getByRole("button", { name: bear.identity.name, exact: true }));
+  await answer(panel.getByRole("button", { name: "Confirm", exact: true }), { cardIds: [bear.id] });
   await prompt("chooseCards", { minCardSelections: 0, maxCardSelections: 3, unorderedSelection: true, cards: normalHand.map(candidate) }, true);
   const hand = (id) => page.locator(`.own-hand button[data-card-id="${id}"]`);
   assert.equal(await hand(grave.id).getAttribute("data-choice-id"), null);

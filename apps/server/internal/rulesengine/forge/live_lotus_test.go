@@ -164,6 +164,10 @@ func TestLiveForgeLotusBloom(t *testing.T) {
 				}
 			}
 		case "payManaCost":
+			if confirm, _ := paymentReviewOptions(prompt.Options); confirm != "" {
+				answer.ResponseID = confirm
+				break
+			}
 			for _, option := range prompt.Options {
 				if manualCasting && option.Kind == "activateAbility" {
 					if card, present := liveCardInZone(view, "battlefield", option.CardID); present &&

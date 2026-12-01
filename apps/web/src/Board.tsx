@@ -9,7 +9,7 @@ import { DecisionAutomationSettings, useDecisionAutomation } from "./DecisionAut
 import { BroadcastOracle } from "./BroadcastOracle";
 import { CardMovements } from "./CardMovements";
 import { BattlefieldRows, BattlefieldSettings, useBattlefieldLayout } from "./BattlefieldLayout";
-import { battlefieldChoice, BattlefieldActions, rangeIds, useBattlefieldBox } from "./BattlefieldChoice";
+import { battlefieldChoice, requiresZonePicker, BattlefieldActions, rangeIds, useBattlefieldBox } from "./BattlefieldChoice";
 import { CardFilters, matchingCard, emptyCardFilter, type CardFilter } from "./CardChoiceGrid";
 import { SpellStack, type StackEntry } from "./SpellStack";
 import { useBlockDeclaration } from "./useBlockDeclaration";
@@ -115,7 +115,15 @@ export function Board({ game, seat, prompt, locked, rejectedAutomation = false, 
   const isCurrent = prompt?.gameId === game.gameId && prompt.roomId === game.roomId;
   const currentPrompt = !spectating && online && !game.gameOver && isCurrent && prompt?.pending ? prompt : undefined;
   const da = useDecisionAutomation(game.roomId, game.gameId, seat);
-  const autoChoice = rejectedAutomation ? undefined : da.responseFor(currentPrompt, game.pendingCast);
+  const zonePicker = requiresZonePicker(currentPrompt, game);
+  const pickerPromptId = zonePicker ? currentPrompt?.promptId : undefined;
+  useLayoutEffect(() => {
+    if (pickerPromptId !== undefined) {
+      setOpenedZone(undefined);
+      setReviewId(undefined);
+    }
+  }, [game.gameId, pickerPromptId]);
+  const autoChoice = rejectedAutomation || zonePicker ? undefined : da.responseFor(currentPrompt, game.pendingCast);
   const decision = autoChoice ? undefined : currentPrompt;
   const scope = JSON.stringify([game.roomId, game.gameId, seat, spectating]);
   const arc = useRef<HandArcControl>(null);
@@ -205,9 +213,10 @@ export function Board({ game, seat, prompt, locked, rejectedAutomation = false, 
   const payment = decision?.supported && decision.kind === "payManaCost" ? decision : undefined;
   const manaPrompt = !game.gameOver && isManaChoice(decision) ? decision : undefined;
   const confirmation = !game.gameOver && !manaPrompt && simpleConfirmation(decision);
-  const autoPay = !game.gameOver && payment?.options.find((option) => option.responseId === "$auto-pay");
+  const paymentAction = payment?.options.find((option) => option.responseId === "$auto-pay") ??
+    payment?.options.find((option) => option.responseId === "$pay");
 
-  const boardChoice = !game.gameOver ? battlefieldChoice(decision, game) : undefined;
+  const boardChoice = !game.gameOver && !zonePicker ? battlefieldChoice(decision, game) : undefined;
   const blockPrompt = decision?.supported && !game.gameOver && decision.kind === "chooseBlockers" &&
     [...decision.combatSources, ...decision.combatTargets].every((item) => allPermanents.some((c) => c.id === item.objectId)) ? decision : undefined;
   const blocks = useBlockDeclaration(blockPrompt);
@@ -311,9 +320,9 @@ export function Board({ game, seat, prompt, locked, rejectedAutomation = false, 
     style?: CSSProperties; viewer?: boolean; inArc?: boolean; external?: ExternalPlayable; exiting?: boolean;
   } = {}) {
     const { external, inArc, viewer } = view;
-    const targets = !external && decision?.kind === "chooseBoardTargets" ? decision.targets.filter((t) => t.objectId === card.id && !t.selected) : [];
+    const targets = !zonePicker && !external && decision?.kind === "chooseBoardTargets" ? decision.targets.filter((t) => t.objectId === card.id && !t.selected) : [];
     const cardPrompt = decision?.kind === "chooseCards" || decision?.kind === "mulliganPutBack";
-    const cardCandidate = !external && cardPrompt ? decision.cards.find((c) => c.id === card.id && !c.readOnly) : undefined;
+    const cardCandidate = !zonePicker && !external && cardPrompt ? decision.cards.find((c) => c.id === card.id && !c.readOnly) : undefined;
     const id = cardCandidate ? card.id : targets.length === 1 ? targets[0].responseId : undefined;
     const selected = Boolean(id && targetIds.includes(id));
     const max = decision && (cardPrompt ? decision.maxCardSelections : decision.maxSelections);
@@ -327,7 +336,7 @@ export function Board({ game, seat, prompt, locked, rejectedAutomation = false, 
     const play = external || inArc || viewer && !movedEntry ? playOptions(descriptor) : [];
     const clickOptions = options.filter((option) => !play.includes(option));
     const interact = online && !spectating && !game.gameOver && !view.exiting;
-    const canDrag = interact && (Boolean(inArc) || play.length > 0);
+    const canDrag = interact && !zonePicker && (Boolean(inArc) || play.length > 0);
     const inspect = spectating || !visibleFace(card) ? undefined : () => setReviewId(card.id);
     const combat = !locked && zone === "battlefield" ? blockPrompt ? blocks.cardControl(card.id)
       : attackPrompt ? attacks.cardControl(card.id) : undefined : undefined;
@@ -362,7 +371,7 @@ export function Board({ game, seat, prompt, locked, rejectedAutomation = false, 
   }
 
   const showPlayer = (player: Player, own: boolean) => {
-    const targets = decision?.targets.filter((target) => target.kind === "player" && target.seat === player.seat && !target.selected) ?? [];
+    const targets = !zonePicker && decision ? decision.targets.filter((target) => target.kind === "player" && target.seat === player.seat && !target.selected) : [];
     const canSelect = targets.length === 1 && (targetIds.includes(targets[0].responseId) || decision!.maxSelections === 1 || targetIds.length < decision!.maxSelections);
     const combat = attackPrompt ? attacks.playerControl(player.seat) : undefined;
     return <PlayerChip player={player} own={own} attack={combat} zone={(zone) => zoneFor(player.seat, zone)}
@@ -437,7 +446,7 @@ export function Board({ game, seat, prompt, locked, rejectedAutomation = false, 
           renderCard={(card, external, exiting) => showCard(card, external?.zone ?? "hand", { inArc: true, external, exiting })} />}
       </section>
       <div className="stack-track">
-        <SpellStack objects={stack} targets={locked || decision?.kind !== "chooseBoardTargets" ? undefined : decision.targets} targetIds={targetIds} max={decision?.maxSelections ?? 0}
+        <SpellStack objects={stack} targets={locked || zonePicker || decision?.kind !== "chooseBoardTargets" ? undefined : decision.targets} targetIds={targetIds} max={decision?.maxSelections ?? 0}
           hoverCard={hoverCard} toggleTarget={toggleTarget} inspect={(id) => { setOpenedZone(undefined); setReviewId(id); }} />
       </div>
       <CardMovements key={`${game.roomId}:${game.gameId}:${seat}:${spectating}`} game={game} online={online} pending={pendingCast} locked={locked} prompt={decision} />
@@ -465,7 +474,7 @@ export function Board({ game, seat, prompt, locked, rejectedAutomation = false, 
           </> : <>
             {payment && <section className="mana-payment" aria-label="Mana payment">
               <strong role="status">{payment.title || "Pay mana"}</strong>
-              <Options options={payment.options.filter((option) => option.responseId !== "$auto-pay" &&
+              <Options options={payment.options.filter((option) => option !== paymentAction &&
                 (!option.cardId || option.kind === "undoMana"))} submit={respond} />
               {payment.cancellable && !payment.options.some((option) => option.responseId === "$cancel") &&
                 <button type="button" className="quiet" onClick={() => respond({ responseId: "$cancel" })}>Cancel action</button>}
@@ -475,8 +484,10 @@ export function Board({ game, seat, prompt, locked, rejectedAutomation = false, 
               <YieldMenu game={game} seat={seat} disabled={!priorityControl.canBegin} begin={priorityControl.begin} />}
             {game.gameOver && metadata?.result?.matchFinished ? <button className="primary" type="button" onClick={back}>
               {tournamentTable ? "Return to tournament" : "Return to room"}
-            </button> : autoPay ? <button type="button" className="primary" aria-keyshortcuts="Space"
-              onClick={() => respond({ responseId: autoPay.responseId })}>Auto Pay</button> :
+            </button> : paymentAction ? <button type="button" className="primary" aria-keyshortcuts="Space"
+              onClick={() => respond({ responseId: paymentAction.responseId })}>
+              {paymentAction.responseId === "$auto-pay" ? "Auto Pay" : paymentAction.label}
+            </button> :
               !payment && !hidePass && <button type="button" className="primary" aria-keyshortcuts="Space" title="Pass priority (Space)" disabled={!priority || !pass}
                 onClick={() => pass && respond({ responseId: pass.responseId })}>Pass priority</button>}
           </>}

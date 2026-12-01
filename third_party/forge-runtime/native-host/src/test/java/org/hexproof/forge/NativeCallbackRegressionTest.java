@@ -241,6 +241,19 @@ public final class NativeCallbackRegressionTest {
     }
 
     static void drive(NativeSession session, Player owner, Runnable work, Function<JsonObject, JsonObject> policy) throws Exception {
+        driveWithPaymentReview(session, owner, work, input -> {
+            // Ordinary scenario drivers finish the mana payment they have chosen.
+            if ("payManaCost".equals(input.get("type").getAsString()) && input.get("canConfirmFromPool").getAsBoolean()) {
+                JsonObject confirm = NativeSession.object("type", "pay");
+                confirm.addProperty("auto", false);
+                return confirm;
+            }
+            return policy.apply(input);
+        });
+    }
+
+    static void driveWithPaymentReview(NativeSession session, Player owner, Runnable work,
+            Function<JsonObject, JsonObject> policy) throws Exception {
         session.context.gameExecutor().execute(() -> {
             try {
                 work.run();

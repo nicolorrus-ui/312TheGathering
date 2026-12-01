@@ -51,7 +51,7 @@ func TestLiveForgeManaUndo(t *testing.T) {
 	const cyclesPerPayment = 20
 	payments, cycles := 0, 0
 	sourceID, paymentID, originalCost := "", "", ""
-	cancelled, casting := false, false
+	cancelled, casting, autoUndone := false, false, false
 	for decisions := 0; decisions < 500; decisions++ {
 		prompt, err := NormalizePrompt(raw)
 		if err != nil || !prompt.Supported {
@@ -66,7 +66,7 @@ func TestLiveForgeManaUndo(t *testing.T) {
 				if zone.Zone == "battlefield" && zone.OwnerID == "player-0" {
 					for _, card := range zone.Cards {
 						if card.Identity != nil && card.Identity.Name == "Grizzly Bears" {
-							if !cancelled || cycles != cyclesPerPayment || !client.Healthy() {
+							if !cancelled || !autoUndone || cycles != cyclesPerPayment || !client.Healthy() {
 								t.Fatal("undo cycles did not preserve a playable game")
 							}
 							t.Logf("%d native tap/undo cycles, cancel and resolved re-cast passed", 2*cyclesPerPayment)
@@ -101,6 +101,21 @@ func TestLiveForgeManaUndo(t *testing.T) {
 			}
 			if prompt.PaymentID != paymentID {
 				t.Fatal("undo replaced the ongoing payment identity")
+			}
+			if confirm, undo := paymentReviewOptions(prompt.Options); confirm != "" {
+				if !cancelled || cycles != cyclesPerPayment {
+					t.Fatal("payment was ready before the sources could pay")
+				}
+				if autoUndone {
+					answer.ResponseID = confirm
+					payments++
+				} else {
+					if undo == "" {
+						t.Fatal("staged automatic payment could not be undone")
+					}
+					answer.ResponseID, autoUndone = undo, true
+				}
+				break
 			}
 			for _, viewer := range []int{0, 1, -1} {
 				projection, err := client.SnapshotView(ctx, game.SessionID, viewer)
@@ -146,7 +161,6 @@ func TestLiveForgeManaUndo(t *testing.T) {
 			}
 			if answer.ResponseID == "$pass" && cycles == cyclesPerPayment && cancelled {
 				answer.ResponseID = "$auto-pay"
-				payments++
 			} else if answer.ResponseID == "$pass" {
 				for _, option := range prompt.Options {
 					if option.Kind == "activateAbility" && option.CardID != "" &&
@@ -173,4 +187,16 @@ func TestLiveForgeManaUndo(t *testing.T) {
 		}
 	}
 	t.Fatalf("payment did not complete: payments=%d cycles=%d", payments, cycles)
+}
+
+func paymentReviewOptions(options []PromptOption) (confirm, undo string) {
+	for _, option := range options {
+		if option.ResponseID == "$pay" {
+			confirm = option.ResponseID
+		}
+		if option.Kind == "undoMana" {
+			undo = option.ResponseID
+		}
+	}
+	return confirm, undo
 }

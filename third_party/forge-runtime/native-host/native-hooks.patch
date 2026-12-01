@@ -2642,7 +2642,7 @@ index dac4b0c2b370a8ba330d4a635a62def96d7fca17..1e981795b172ed9cefc8e52984c19548
          return selected;
      }
 diff --git a/forge-gui/src/main/java/forge/gamemodes/match/input/InputPayMana.java b/forge-gui/src/main/java/forge/gamemodes/match/input/InputPayMana.java
-index 2e1772abe1f15f130150dbe41f336d4384decceb..56faf873ca36f7d43fc0f1b977f83a3786f01a7d 100644
+index 2e1772abe1f15f130150dbe41f336d4384decceb..1e2e16b6d39798a66213ef5ff784d67e578ca3f3 100644
 --- a/forge-gui/src/main/java/forge/gamemodes/match/input/InputPayMana.java
 +++ b/forge-gui/src/main/java/forge/gamemodes/match/input/InputPayMana.java
 @@ -12,6 +12,9 @@ import forge.game.card.Card;
@@ -2663,7 +2663,7 @@ index 2e1772abe1f15f130150dbe41f336d4384decceb..56faf873ca36f7d43fc0f1b977f83a37
  
  public abstract class InputPayMana extends InputSyncronizedBase {
      private static final long serialVersionUID = 718128600948280315L;
-@@ -43,12 +47,48 @@ public abstract class InputPayMana extends InputSyncronizedBase {
+@@ -43,12 +47,65 @@ public abstract class InputPayMana extends InputSyncronizedBase {
      private final boolean wasFloatingMana;
      private final Queue<Card> delaySelectCards = new LinkedList<>();
  
@@ -2672,8 +2672,19 @@ index 2e1772abe1f15f130150dbe41f336d4384decceb..56faf873ca36f7d43fc0f1b977f83a37
 +                              BooleanSupplier resourcesAvailable, Runnable restore) { }
 +    private final Deque<PaymentUndo> paymentChoices = new ArrayDeque<>();
 +
++    // A hosted spell stays in its current casting input until the payer commits. Auto
++    // is a proposal here: do not spend mana, pay life or activate any source yet.
++    private final boolean reviewSpellPayment;
++    private PaymentUndo proposedAutoPay;
++    private boolean committed;
++
++    public final boolean awaitsPaymentConfirmation() {
++        return reviewSpellPayment && !committed && (proposedAutoPay != null || manaCost.isPaid());
++    }
++
 +    public final PaymentUndo lastPaymentUndo() {
 +        if (locked || resolvingManaAction || isFinished()) return null;
++        if (proposedAutoPay != null) return proposedAutoPay;
 +        PaymentUndo choice = paymentChoices.peek();
 +        if (choice == null) return null;
 +        boolean valid = choice.source() != null ? canUndoManaAbilityState(choice.source())
@@ -2683,6 +2694,12 @@ index 2e1772abe1f15f130150dbe41f336d4384decceb..56faf873ca36f7d43fc0f1b977f83a37
 +
 +    public final boolean undoLastPayment(PaymentUndo expected) {
 +        if (expected == null || expected != lastPaymentUndo()) return false;
++        if (expected == proposedAutoPay) {
++            proposedAutoPay = null;
++            invalidateAutoPayManaSources();
++            showMessage();
++            return true;
++        }
 +        if (expected.source() != null) return undoManaAbility(expected.source());
 +        if (!expected.payment().refund()) return false;
 +        paymentChoices.pop();
@@ -2697,7 +2714,7 @@ index 2e1772abe1f15f130150dbe41f336d4384decceb..56faf873ca36f7d43fc0f1b977f83a37
 +    }
 +
 +    public final boolean canPayFromPool(byte color) {
-+        return player.getManaPool().findPayableMana(color, saPaidFor, manaCost) != null;
++        return !awaitsPaymentConfirmation() && player.getManaPool().findPayableMana(color, saPaidFor, manaCost) != null;
 +    }
 +
      private boolean bPaid = false;
@@ -2713,7 +2730,16 @@ index 2e1772abe1f15f130150dbe41f336d4384decceb..56faf873ca36f7d43fc0f1b977f83a37
  
      protected InputPayMana(final PlayerControllerHuman controller, final SpellAbility saPaidFor0, final Player player0, final boolean effect) {
          super(controller);
-@@ -129,7 +169,7 @@ public abstract class InputPayMana extends InputSyncronizedBase {
+@@ -56,6 +113,8 @@ public abstract class InputPayMana extends InputSyncronizedBase {
+         game = player.getGame();
+         saPaidFor = saPaidFor0;
+         this.effect = effect;
++        reviewSpellPayment = forge.util.ThreadUtil.executionContext() != null && !effect
++                && saPaidFor.isSpell() && saPaidFor.getActivatingPlayer() == player;
+ 
+         //if player is floating mana, show mana pool to make it easier to use that mana
+         wasFloatingMana = !player.getManaPool().isEmpty();
+@@ -129,7 +188,7 @@ public abstract class InputPayMana extends InputSyncronizedBase {
          final Collection<SpellAbility> toRemove = Lists.newArrayListWithCapacity(result.size());
          for (final SpellAbility sa : result) {
              sa.setActivatingPlayer(activator);
@@ -2722,13 +2748,22 @@ index 2e1772abe1f15f130150dbe41f336d4384decceb..56faf873ca36f7d43fc0f1b977f83a37
                  continue;
              }
              toRemove.add(sa);
-@@ -205,9 +245,19 @@ public abstract class InputPayMana extends InputSyncronizedBase {
+@@ -140,6 +199,7 @@ public abstract class InputPayMana extends InputSyncronizedBase {
+ 
+     @Override
+     public String getActivateAction(Card card) {
++        if (awaitsPaymentConfirmation()) return null;
+         for (SpellAbility sa : getAllManaAbilities(card)) {
+             if (sa.canPlay()) {
+                 return Localizer.getInstance().getMessage("lblPayManaWithCard");
+@@ -205,9 +265,20 @@ public abstract class InputPayMana extends InputSyncronizedBase {
      }
  
      public void useManaFromPool(byte colorCode) {
 -        // find the matching mana in pool.
 -        if (player.getManaPool().tryPayCostWithColor(colorCode, saPaidFor, manaCost, saPaidFor.getPayingMana())) {
 -            // Record paying mana from pool here
++        if (awaitsPaymentConfirmation()) return;
 +        ManaPool pool = player.getManaPool();
 +        Mana globe = pool.findPayableMana(colorCode, saPaidFor, manaCost);
 +        if (globe == null) return;
@@ -2745,16 +2780,17 @@ index 2e1772abe1f15f130150dbe41f336d4384decceb..56faf873ca36f7d43fc0f1b977f83a37
              getController().macros().addRememberedAction(new PayManaFromPoolAction(colorCode));
              showMessage();
          }
-@@ -217,7 +267,7 @@ public abstract class InputPayMana extends InputSyncronizedBase {
+@@ -217,7 +288,8 @@ public abstract class InputPayMana extends InputSyncronizedBase {
          return activateManaAbility(card, null);
      }
      protected boolean activateManaAbility(final Card card, SpellAbility chosenAbility) {
 -        if (locked) {
++        if (awaitsPaymentConfirmation()) return false;
 +        if (locked || resolvingManaAction) {
              System.err.print("Should wait till previous call to playAbility finishes.");
              return false;
          }
-@@ -334,11 +384,19 @@ public abstract class InputPayMana extends InputSyncronizedBase {
+@@ -334,11 +406,19 @@ public abstract class InputPayMana extends InputSyncronizedBase {
              }
          }
  
@@ -2774,7 +2810,7 @@ index 2e1772abe1f15f130150dbe41f336d4384decceb..56faf873ca36f7d43fc0f1b977f83a37
          game.getAction().invoke(() -> {
              try {
                  if (PlaySpellAbility.playSpellAbility(getController(), chosen.getActivatingPlayer(), chosen)) {
-@@ -355,12 +413,14 @@ public abstract class InputPayMana extends InputSyncronizedBase {
+@@ -355,12 +435,14 @@ public abstract class InputPayMana extends InputSyncronizedBase {
                      if (restrictionsMet && !player.getController().isFullControl(FullControlFlag.NoPaymentFromManaAbility)) {
                          player.getManaPool().payManaFromAbility(saPaidFor, manaCost, chosen);
                      }
@@ -2789,7 +2825,7 @@ index 2e1772abe1f15f130150dbe41f336d4384decceb..56faf873ca36f7d43fc0f1b977f83a37
                  // Need to call this to unlock, and to set the buttons if a render was skipped while busy
                  showMessage();
              }
-@@ -374,6 +434,79 @@ public abstract class InputPayMana extends InputSyncronizedBase {
+@@ -374,6 +456,79 @@ public abstract class InputPayMana extends InputSyncronizedBase {
          return locked;
      }
  
@@ -2862,14 +2898,14 @@ index 2e1772abe1f15f130150dbe41f336d4384decceb..56faf873ca36f7d43fc0f1b977f83a37
 +    }
 +
 +    /** Read-only metadata for remote renderers of this native payment input. */
-+    public final String getUnpaidManaCost() { return manaCost.toString(); }
++    public final String getUnpaidManaCost() { return proposedAutoPay != null ? "0" : manaCost.toString(); }
 +    public final boolean isPaymentActionPending() { return locked || resolvingManaAction; }
 +    public final boolean supportsAutomaticPayment() { return supportAutoPay(); }
 +
      protected boolean isAlreadyPaid() {
          if (manaCost.isPaid()) {
              bPaid = true;
-@@ -386,18 +519,29 @@ public abstract class InputPayMana extends InputSyncronizedBase {
+@@ -386,18 +541,45 @@ public abstract class InputPayMana extends InputSyncronizedBase {
      }
  
      protected void runAsAi(Runnable proc) {
@@ -2881,13 +2917,29 @@ index 2e1772abe1f15f130150dbe41f336d4384decceb..56faf873ca36f7d43fc0f1b977f83a37
      @Override
      protected void onOk() {
 -        if (supportAutoPay() && !locked) { //prevent AI taking over from double-clicking Auto
-+        if (supportAutoPay() && !locked && !resolvingManaAction) { //prevent AI taking over from double-clicking Auto
++        if (locked || resolvingManaAction || isFinished()) return;
++        if (reviewSpellPayment) {
++            if (!awaitsPaymentConfirmation()) {
++                if (!autoPayManaSourcesKnown || autoPayManaSources == null) return;
++                proposedAutoPay = new PaymentUndo("undo:auto", null, null, null, null);
++                showMessage();
++                return;
++            }
++            proposedAutoPay = null;
++            committed = true;
++            if (manaCost.isPaid()) {
++                onStateChanged();
++                return;
++            }
++        }
++        if (supportAutoPay()) {
              locked = true;
 +            resolvingManaAction = true;
              //use AI utility to automatically pay mana cost if possible
 -            final Runnable proc = () -> ComputerUtilMana.payManaCost(manaCost, saPaidFor, player, effect);
 +            final Runnable proc = () -> {
 +                if (!ComputerUtilMana.payManaCost(manaCost, saPaidFor, player, effect)) {
++                    committed = false;
 +                    invalidateAutoPayManaSources();
 +                    updateButtons();
 +                }
@@ -2903,7 +2955,24 @@ index 2e1772abe1f15f130150dbe41f336d4384decceb..56faf873ca36f7d43fc0f1b977f83a37
                  onStateChanged();
              });
          }
-@@ -430,6 +574,7 @@ public abstract class InputPayMana extends InputSyncronizedBase {
+@@ -413,10 +595,13 @@ public abstract class InputPayMana extends InputSyncronizedBase {
+ 
+     protected final void updateMessage() {
+         locked = false;
+-        if (activateDelayedCard()) {
++        if (awaitsPaymentConfirmation()) {
++            delaySelectCards.clear();
++            getController().getGui().updateButtons(getOwner(), Localizer.getInstance().getMessage("lblOK"),
++                    Localizer.getInstance().getMessage("lblCancel"), true, !mandatory, true);
++        } else if (activateDelayedCard()) {
+             return;
+-        }
+-        if (supportAutoPay()) {
++        } else if (supportAutoPay()) {
+             ensureAutoPayManaSources();
+             if (autoPayManaSources != null) { //enabled Auto button if mana cost can be paid
+                 getController().getGui().updateButtons(getOwner(), Localizer.getInstance().getMessage("lblAuto"), Localizer.getInstance().getMessage("lblCancel"), true, !mandatory, true);
+@@ -430,12 +615,13 @@ public abstract class InputPayMana extends InputSyncronizedBase {
      @Override
      public void showMessage() {
          if (isFinished()) { return; }
@@ -2911,8 +2980,15 @@ index 2e1772abe1f15f130150dbe41f336d4384decceb..56faf873ca36f7d43fc0f1b977f83a37
          updateButtons();
          onStateChanged();
      }
+ 
+     protected void onStateChanged() {
+-        if (isAlreadyPaid()) {
++        if (!awaitsPaymentConfirmation() && isAlreadyPaid()) {
+             done();
+             stop();
+         } else {
 diff --git a/forge-gui/src/main/java/forge/gamemodes/match/input/InputPayManaOfCostPayment.java b/forge-gui/src/main/java/forge/gamemodes/match/input/InputPayManaOfCostPayment.java
-index 73926b484fe4aaf3905348a945d9c67cacc37fe1..be151d36b6a4b34b0c7cfa92111df62a6a427a75 100644
+index 73926b484fe4aaf3905348a945d9c67cacc37fe1..ed45acee65ab2f6cbbb306d1e407b7f67bbb4934 100644
 --- a/forge-gui/src/main/java/forge/gamemodes/match/input/InputPayManaOfCostPayment.java
 +++ b/forge-gui/src/main/java/forge/gamemodes/match/input/InputPayManaOfCostPayment.java
 @@ -40,17 +40,30 @@ public class InputPayManaOfCostPayment extends InputPayMana {
@@ -2921,7 +2997,7 @@ index 73926b484fe4aaf3905348a945d9c67cacc37fe1..be151d36b6a4b34b0c7cfa92111df62a
  
 +    /** Whether the native life-total click can pay one remaining mana symbol. */
 +    public final boolean canPayLifeForMana() {
-+        return player.canPayLife(this.phyLifeToLose + 2, this.effect, saPaidFor)
++        return !awaitsPaymentConfirmation() && player.canPayLife(this.phyLifeToLose + 2, this.effect, saPaidFor)
 +                && (manaCost.containsPhyrexianMana()
 +                || player.hasKeyword("PayLifeInsteadOf:B") && manaCost.hasAnyKind(ManaAtom.BLACK));
 +    }
@@ -3034,10 +3110,10 @@ index 3b3ab418d2eb9163d68ce01eec5966830645e2ba..65025851fe9e30b15e5611886f06fc8c
          if (hasCancelled()) {
              return Maps.newHashMap();
 diff --git a/forge-gui/src/main/java/forge/gamemodes/match/input/InputSelectTargets.java b/forge-gui/src/main/java/forge/gamemodes/match/input/InputSelectTargets.java
-index c7cd805cc2a1e3ca3f542e6a711388c03a72b604..9169b679fd9cdb19fadaa4d9e23f8f9a9151656f 100644
+index c7cd805cc2a1e3ca3f542e6a711388c03a72b604..4417517200978ccd94c1f6d87f09539a9fd4db36 100644
 --- a/forge-gui/src/main/java/forge/gamemodes/match/input/InputSelectTargets.java
 +++ b/forge-gui/src/main/java/forge/gamemodes/match/input/InputSelectTargets.java
-@@ -46,6 +46,44 @@ public final class InputSelectTargets extends InputSyncronizedBase {
+@@ -46,6 +46,48 @@ public final class InputSelectTargets extends InputSyncronizedBase {
      private boolean mustTargetFiltered;
      private static final long serialVersionUID = -1091595663541356356L;
  
@@ -3062,6 +3138,10 @@ index c7cd805cc2a1e3ca3f542e6a711388c03a72b604..9169b679fd9cdb19fadaa4d9e23f8f9a
 +    }
 +
 +    /** Includes all legal card zones even if no card in another zone currently matches. */
++    public boolean targetsGraveyardOrExile() {
++        return tgt.getZone().contains(forge.game.zone.ZoneType.Graveyard) || tgt.getZone().contains(forge.game.zone.ZoneType.Exile);
++    }
++
 +    public boolean includesOtherZones() {
 +        return tgt.getZone().stream().anyMatch(zone -> zone != forge.game.zone.ZoneType.Battlefield);
 +    }
@@ -3082,7 +3162,7 @@ index c7cd805cc2a1e3ca3f542e6a711388c03a72b604..9169b679fd9cdb19fadaa4d9e23f8f9a
      public boolean hasCancelled() { return bCancel; }
      public boolean hasPressedOk() { return bOk; }
  
-@@ -361,21 +399,7 @@ public final class InputSelectTargets extends InputSyncronizedBase {
+@@ -361,21 +403,7 @@ public final class InputSelectTargets extends InputSyncronizedBase {
              return;
          }
  
@@ -3222,10 +3302,32 @@ index 031f63d579b845f46fce14c70950b4f5a96b104d..4539861c80ad78360f871c9bd2b584e1
              inp.setCancelAllowed(true);
              inp.showAndWait();
 diff --git a/forge-gui/src/main/java/forge/player/PlayerControllerHuman.java b/forge-gui/src/main/java/forge/player/PlayerControllerHuman.java
-index 1b4edcb43c0e71f7ce330a215f50f1abbed4b2ad..8373041ad63c9e963783de51c254f075e8dc5832 100644
+index 1b4edcb43c0e71f7ce330a215f50f1abbed4b2ad..cea8db8a34b508448eec1c213f2237671a61cf91 100644
 --- a/forge-gui/src/main/java/forge/player/PlayerControllerHuman.java
 +++ b/forge-gui/src/main/java/forge/player/PlayerControllerHuman.java
-@@ -1576,20 +1576,15 @@ public class PlayerControllerHuman extends PlayerController implements IGameCont
+@@ -586,6 +586,11 @@ public class PlayerControllerHuman extends PlayerController implements IGameCont
+         return chooseSingleEntityForEffect(optionList, null, sa, title, true, null, null);
+     }
+ 
++    /** A client can keep a genuine singleton card decision interactive. */
++    public boolean autoSelectSingleCard(Card card, List<ZoneType> zones) {
++        return true;
++    }
++
+     @Override
+     public <T extends GameEntity> T chooseSingleEntityForEffect(final FCollectionView<T> optionList,
+                                                                 final DelayedReveal delayedReveal, final SpellAbility sa, final String title, final boolean isOptional,
+@@ -597,7 +602,8 @@ public class PlayerControllerHuman extends PlayerController implements IGameCont
+             }
+             return null;
+         }
+-        if (!isOptional && optionList.size() == 1) {
++        if (!isOptional && optionList.size() == 1 && (!(optionList.getFirst() instanceof Card card)
++                || autoSelectSingleCard(card, List.of()))) {
+             if (delayedReveal != null) {
+                 reveal(delayedReveal);
+             }
+@@ -1576,20 +1582,15 @@ public class PlayerControllerHuman extends PlayerController implements IGameCont
  
      @Override
      public boolean mulliganKeepHand(final Player mulliganingPlayer, int cardsToReturn) {
@@ -3254,3 +3356,17 @@ index 1b4edcb43c0e71f7ce330a215f50f1abbed4b2ad..8373041ad63c9e963783de51c254f075
      }
  
      @Override
+diff --git a/forge-gui/src/main/java/forge/player/TargetSelection.java b/forge-gui/src/main/java/forge/player/TargetSelection.java
+index 255e14ca29570022d3135018ae6eb76bdea6cdb0..547785705deb87d6c7684b31e8a14953a53fff6c 100644
+--- a/forge-gui/src/main/java/forge/player/TargetSelection.java
++++ b/forge-gui/src/main/java/forge/player/TargetSelection.java
+@@ -168,7 +168,8 @@ public class TargetSelection {
+                 }
+             }
+         }
+-        else if (validTargets.size() == 1 && minTargets != 0 && ability.isTrigger() && !tgt.canTgtPlayer()) {
++        else if (validTargets.size() == 1 && minTargets != 0 && ability.isTrigger() && !tgt.canTgtPlayer()
++                && controller.autoSelectSingleCard(validTargets.get(0), zones)) {
+             //if only one valid target card for triggered ability, auto-target that card
+             //only do this for triggered abilities to prevent auto-targeting when user chooses
+             //to play a spell or activate an ability
