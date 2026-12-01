@@ -11,7 +11,7 @@ import (
 	"unicode/utf8"
 )
 
-// CreateToken creates one English-catalog token directly on the acting
+// CreateToken creates a printed or custom token directly on the acting
 // player's battlefield. Token identity is public from creation onward.
 func (r *Room) CreateToken(connID string, request protocol.GameCreateToken) (Result, error) {
 	if err := r.requireActiveGame(); err != nil {
@@ -27,8 +27,7 @@ func (r *Room) CreateToken(connID string, request protocol.GameCreateToken) (Res
 	typeLine := strings.TrimSpace(request.TypeLine)
 	if name == "" || !utf8.ValidString(name) ||
 		utf8.RuneCountInString(name) > protocol.MaxTokenNameRunes ||
-		setCode == "" || utf8.RuneCountInString(setCode) > protocol.MaxSetCodeRunes ||
-		collectorNumber == "" ||
+		(setCode == "") != (collectorNumber == "") || utf8.RuneCountInString(setCode) > protocol.MaxSetCodeRunes ||
 		utf8.RuneCountInString(collectorNumber) > protocol.MaxCollectorNumberRunes ||
 		utf8.RuneCountInString(typeLine) > protocol.MaxTypeLineRunes ||
 		!validCardPosition(request.Position) {

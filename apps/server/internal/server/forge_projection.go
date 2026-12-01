@@ -110,6 +110,9 @@ func (h *Handler) rulesProjectionsWithStack(r *room.Room, history *delegatedStac
 		if err != nil {
 			return nil, err
 		}
+		if !snapshot.GameOver && len(view.IntegrityHash) == 64 && game.rewind != nil {
+			snapshot.RewindPointID = game.rewind.point
+		}
 		ownerSnapshots[seat] = snapshot
 		snapshot.TransientStack = history.departed(viewer, snapshot)
 		envelope, err := protocol.NewEnvelope(protocol.TypeRulesSnapshot, snapshot)

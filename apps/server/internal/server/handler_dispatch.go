@@ -81,6 +81,7 @@ var commandRegistry = map[string]commandSpec{
 	protocol.TypeDeckSelect:                    requiredCommand((*Handler).handleDeckSelect),
 	protocol.TypePlayerReady:                   requiredCommand((*Handler).handlePlayerReady),
 	protocol.TypeClientLoadComplete:            requiredCommand((*Handler).handleClientLoadComplete),
+	protocol.TypeRulesRewind:                   requiredCommand((*Handler).handleRulesRewind),
 	protocol.TypeRulesRespond:                  requiredCommand((*Handler).handleRulesRespond),
 	protocol.TypeRulesPriority:                 requiredCommand((*Handler).handleRulesPriority),
 	protocol.TypeGameDraw:                      requiredCommand((*Handler).handleGameDraw),
@@ -184,8 +185,11 @@ func (h *Handler) dispatch(ctx context.Context, _ *websocket.Conn, sess *Session
 		return nil
 	}
 	if h.config.ClubMode && !clubCommandAllowed(env.Type) {
-		h.sendError(sess, env.ID, protocol.ErrInvalidMessage, "unsupported command")
-		return nil
+		r := sess.Room()
+		if r == nil || !clubManualCommandAllowed(r.RulesMode, env.Type) {
+			h.sendError(sess, env.ID, protocol.ErrInvalidMessage, "unsupported command")
+			return nil
+		}
 	}
 	if h.config.ClubMode && env.Type != protocol.TypeSessionPing &&
 		env.Type != protocol.TypeRoomLeave && h.hub.isClubSpectator(sess) {

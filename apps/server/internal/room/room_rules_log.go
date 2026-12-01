@@ -22,6 +22,7 @@ type RulesDeclaration struct {
 }
 
 type rulesPublicLogState struct {
+	rewound         bool
 	lastDeclaration int64
 	gameID          string
 	turn            int
@@ -48,6 +49,13 @@ func (r *Room) ResetRulesLog() {
 	r.RulesNextLogID = 1
 	r.rulesPublicLog = nil
 	r.rulesReview = nil
+}
+
+// MarkRulesRewind retains the observed history and starts a fresh comparison
+// baseline. Differences between branches are not game actions.
+func (r *Room) MarkRulesRewind() {
+	r.rulesPublicLog = &rulesPublicLogState{rewound: true}
+	r.AppendRulesLog("rules_rewind", -1, "Both players agreed to return to an earlier decision.")
 }
 
 func (r *Room) AppendRulesLog(kind string, seat int, text string) {
@@ -133,6 +141,12 @@ func (r *Room) ObserveRulesPublicState(snapshot protocol.RulesGameSnapshot, decl
 	}
 	previous := r.rulesPublicLog
 	r.rulesPublicLog = next
+	if previous != nil && previous.rewound {
+		for _, choice := range declarations {
+			next.lastDeclaration = max(next.lastDeclaration, choice.ID)
+		}
+		return
+	}
 	if previous == nil || previous.gameID != next.gameID {
 		r.AppendRulesLog("rules_start", -1,
 			fmt.Sprintf("Game %d started (Forge rules).", r.rulesGameNumber()))

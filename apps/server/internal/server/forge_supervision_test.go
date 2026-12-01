@@ -414,6 +414,8 @@ func TestForgeSupervisionHelper(t *testing.T) {
 	scanner := bufio.NewScanner(os.Stdin)
 	encoder := json.NewEncoder(os.Stdout)
 	games := make(map[string]string)
+	_, rewindErr := os.Stat(filepath.Join(dir, "rewind"))
+	rewindStep := 1
 	for scanner.Scan() {
 		var request struct {
 			Command   string `json:"command"`
@@ -462,13 +464,20 @@ func TestForgeSupervisionHelper(t *testing.T) {
 			}
 			result = fmt.Sprintf(`{"sessionId":%q,"playerIndexes":[0,1]}`, start.GameID)
 		case "getSnapshot":
-			data, _ := json.Marshal(forgeLifecycleSnapshot(games[request.SessionID], request.Viewer, -1))
+			snapshot := forgeLifecycleSnapshot(games[request.SessionID], request.Viewer, -1)
+			if rewindErr == nil {
+				snapshot["integrityHash"] = fmt.Sprintf("%064x", rewindStep)
+			}
+			data, _ := json.Marshal(snapshot)
 			result = string(data)
 		case "getPrompt":
-			result = `{"promptId":1,"decidingPlayerId":"player-0","input":{"type":"mulligan","mulliganCount":0}}`
+			result = fmt.Sprintf(`{"promptId":%d,"decidingPlayerId":"player-0","input":{"type":"mulligan","mulliganCount":0}}`, rewindStep)
 		case "getGameOver":
 			result = "false"
 		case "submitAction":
+			if rewindErr == nil {
+				rewindStep++
+			}
 			if request.Payload == `{"testExit":true}` {
 				os.Exit(23)
 			}

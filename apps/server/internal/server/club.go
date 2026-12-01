@@ -33,16 +33,33 @@ func (h *Handler) ServeClubLiveRooms(w http.ResponseWriter, _ *http.Request) {
 
 func clubCommandAllowed(kind string) bool {
 	switch kind {
-	case protocol.TypeSessionHello, protocol.TypeSessionPing,
+	case protocol.TypeSessionHello, protocol.TypeSessionPing, protocol.TypeForgeReplayGet,
 		protocol.TypeRoomCreate, protocol.TypeRoomJoin, protocol.TypeRoomLeave,
 		protocol.TypeDeckSelect, protocol.TypePlayerReady, protocol.TypeClientLoadComplete,
-		protocol.TypeRulesRespond, protocol.TypeRulesPriority,
+		protocol.TypeRulesRespond, protocol.TypeRulesPriority, protocol.TypeRulesRewind,
 		protocol.TypeGameConcede, protocol.TypeGameReturnToRoom,
 		protocol.TypeTournamentCreate, protocol.TypeTournamentEnter, protocol.TypeTournamentLeave,
 		protocol.TypeTournamentRegister, protocol.TypeTournamentUnregister, protocol.TypeTournamentCheckIn, protocol.TypeTournamentStart,
 		protocol.TypeTournamentOpenMatch, protocol.TypeTournamentNextRound, protocol.TypeTournamentCancel,
 		protocol.TypeLimitedPick, protocol.TypeLimitedSubmitDeck,
 		protocol.TypeSideboardMove, protocol.TypeSideboardReady, protocol.TypeSideboardChooseStartingPlayer:
+		return true
+	default:
+		return false
+	}
+}
+
+// Manual table commands remain unavailable in Forge duels and outside a room.
+func clubManualCommandAllowed(mode, kind string) bool {
+	if mode != protocol.RulesModeManual {
+		return false
+	}
+	switch kind {
+	case protocol.TypeGameDraw, protocol.TypeGameMulligan, protocol.TypeGameMoveCard,
+		protocol.TypeGameSetTapped, protocol.TypeGameSetFaceDown, protocol.TypeGameShuffleLibrary,
+		protocol.TypeGameDumpZone, protocol.TypeGameRespondZoneDump, protocol.TypeGameResolveLibraryView,
+		protocol.TypeGameSetCounter, protocol.TypeGameSetCardCounter, protocol.TypeGameCreateToken,
+		protocol.TypeGameSetPhase, protocol.TypeGameNextTurn, protocol.TypeGameDeclareDraw:
 		return true
 	default:
 		return false
@@ -80,7 +97,9 @@ func validClubTournament(request protocol.TournamentCreate) bool {
 }
 
 func validClubRoom(room protocol.RoomCreate) bool {
-	if room.Format != protocol.FormatModern || room.RulesMode != protocol.RulesModeForge ||
+	if room.Format != protocol.FormatModern ||
+		(room.RulesMode != protocol.RulesModeForge && room.RulesMode != protocol.RulesModeManual) ||
+		(room.RulesMode == protocol.RulesModeManual && (room.Practice || room.AllowSpectators)) ||
 		(room.MaxSeats != 0 && room.MaxSeats != 2) ||
 		(room.HostingMode != "" && room.HostingMode != "server") ||
 		room.Playtest || room.AllowSpectators != room.SpectatorsSeeHands ||

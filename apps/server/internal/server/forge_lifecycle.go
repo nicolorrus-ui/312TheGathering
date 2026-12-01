@@ -23,9 +23,10 @@ const (
 	forgeCleanupTimeout   = 5 * time.Second
 )
 
-// forgeRoomGame is private lifecycle metadata. Decks and private projections
-// are never cached here; reconnect always asks Forge for a fresh viewer view.
+// forgeRoomGame holds private lifecycle metadata. The rewind journal retains
+// its original start inputs; reconnect always obtains fresh engine views.
 type forgeRoomGame struct {
+	rewind       *forgeRewindJournal
 	diagnostics  *forgeGameDiagnostics
 	nativeAI     bool
 	client       forge.Runtime
@@ -61,6 +62,9 @@ func (h *Handler) startForgeGame(r *room.Room) (forgeStartState, error) {
 	request, seatOrder, err := forgeStartRequest(r, players, h.config.ClubMode)
 	if err != nil {
 		return forgeStartState{}, err
+	}
+	if h.config.ClubMode && h.config.RetentionDir == "" {
+		request.SkipReplay = true
 	}
 	startTimeout := forgeGameStartTimeout
 	if runtime := h.config.ForgeRuntime; h.config.ClubMode && runtime != nil && runtime.StartTimeout > forgeGameStartTimeout {
@@ -104,6 +108,9 @@ func (h *Handler) startForgeGame(r *room.Room) (forgeStartState, error) {
 		return forgeStartState{}, errors.New("Forge game already exists for room")
 	}
 	game.nativeAI = request.HasAI()
+	if r.HostingMode != protocol.HostingModePlayer && len(players) == 2 && players[0].Controller == "" && players[1].Controller == "" {
+		game.rewind = newForgeRewindJournal(request, seatOrder)
+	}
 	h.forgeGames[r.ID] = game
 	h.forge.mu.Unlock()
 	h.pauseModelWorker(r.ID, "", false)
@@ -160,7 +167,6 @@ func forgeStartRequest(r *room.Room, players []room.RulesStartPlayer, clubMode b
 		Players:      make([]forge.PlayerConfig, 0, len(players)),
 	}
 	if clubMode {
-		request.SkipReplay = true
 		request.LiveLibraryCounts = r.ClubLiveDuel()
 		// The Limited table validates the deck against its locked draft pool.
 		// Forge's deckFormat field selects a constructed format legality check.

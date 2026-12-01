@@ -53,6 +53,15 @@ func canonicalJSON(raw []byte) ([]byte, error) {
 	return json.Marshal(value)
 }
 
+// DecisionDigest verifies already-paused local Forge decisions using the
+// same hidden-state and canonical publication checks as host migration. The
+// logical game ID is stable across leases; process diagnostics are not.
+func DecisionDigest(gameID string, prompt json.RawMessage, views []json.RawMessage) (string, error) {
+	return publicationDigest(&Publication{Revision: 1, Handle: forge.SessionHandle{
+		SessionID: gameID, PlayerIndexes: []int{0, 1},
+	}, Prompt: prompt, Views: views})
+}
+
 func publicationDigest(p *Publication) (string, error) {
 	if err := validatePublication(p); err != nil {
 		return "", err

@@ -191,7 +191,7 @@ func (h *Handler) delegatePriorityPasses(r *room.Room, game forgeRoomGame, view 
 		}
 		ctx, cancel = context.WithTimeout(context.Background(), runtimeTimeout(game.client, forgePromptTimeout))
 		game.diagnostics.action("chooseAction", seat, true)
-		err = game.client.SubmitAction(ctx, game.sessionID, response)
+		err = h.submitRewindableAction(ctx, r, game, raw, response, view.PlayerIndex)
 		cancel()
 		if err != nil {
 			return nil, err

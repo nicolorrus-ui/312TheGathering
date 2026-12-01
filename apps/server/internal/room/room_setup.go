@@ -297,6 +297,11 @@ func (r *Room) ResumeEnvelopes(connID string) ([]protocol.Envelope, error) {
 }
 
 func (r *Room) matchCardKeys() []protocol.CardKey {
+	// The browser loads visible card art on demand. A union of both decks
+	// would disclose private card names throughout a manual game.
+	if r.ClubDuel && r.RulesMode == protocol.RulesModeManual {
+		return []protocol.CardKey{}
+	}
 	seen := make(map[string]bool)
 	keys := make([]protocol.CardKey, 0)
 	for _, seat := range r.Seats {

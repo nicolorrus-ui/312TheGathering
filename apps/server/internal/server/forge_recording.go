@@ -36,6 +36,7 @@ type forgeRecording struct {
 	Bytes          int                         `json:"-"`
 	GameID         string                      `json:"-"`
 	GameNumber     int                         `json:"-"`
+	PendingRewind  bool                        `json:"-"`
 	NativeSequence int64                       `json:"-"`
 	LastTime       int64                       `json:"-"`
 	TimeOffset     int64                       `json:"-"`
@@ -64,9 +65,7 @@ func replaySecret() string {
 
 func (h *Handler) collectForgeReplay(r *room.Room, game forgeRoomGame) {
 	s := h.forgeReplays
-	// The browser Club does not expose replays. Keep its action path
-	// free of the extra engine RPC and archive work.
-	if h.config.ClubMode || s == nil || s.config.RetentionDir == "" || len(r.Seats) != 2 {
+	if s == nil || s.config.RetentionDir == "" || len(r.Seats) != 2 {
 		return
 	}
 	source, ok := game.client.(forge.ReplaySource)
@@ -80,7 +79,7 @@ func (h *Handler) collectForgeReplay(r *room.Room, game forgeRoomGame) {
 		record = nil
 	}
 	after := int64(0)
-	if record != nil && record.GameID == game.gameID {
+	if record != nil && !record.PendingRewind && record.GameID == game.gameID {
 		after = record.NativeSequence
 	}
 	s.mu.Unlock()
@@ -121,6 +120,20 @@ func (h *Handler) collectForgeReplay(r *room.Room, game forgeRoomGame) {
 		for _, wins := range r.Score {
 			record.GameNumber += wins
 		}
+	}
+	if record.PendingRewind {
+		// Preserve the played branch in the archive. Only the last reconstructed
+		// position is new to the timeline; all earlier frames are rebuild work.
+		if len(batch.Frames) == 0 {
+			record.Grant.Complete = false
+			return
+		}
+		marker := batch.Frames[len(batch.Frames)-1]
+		marker.Kind, marker.Actor, marker.Text = "Rewind", -1, "Both players agreed to return to this position."
+		record.NativeSequence = marker.Sequence - 1
+		record.TimeOffset = record.LastTime - marker.ElapsedMS
+		record.PendingRewind = false
+		batch = &forge.ReplayBatch{Complete: batch.Complete, LastSequence: batch.LastSequence, Frames: []forge.ReplayFrame{marker}}
 	}
 	if !batch.Complete {
 		record.Grant.Complete = false
@@ -165,35 +178,79 @@ func (h *Handler) collectForgeReplay(r *room.Room, game forgeRoomGame) {
 			}
 			frame.Combat = append(frame.Combat, entry)
 		}
-		encoded, encodeErr := json.Marshal(frame)
-		if s.bytes+int64(len(encoded)) > s.config.RetentionMaxBytes {
-			// Completed files remain downloadable on disk. Bound in-memory
-			// history independently of compression ratios and room lifetime.
-			for id, cached := range s.completed {
-				for room, active := range s.active {
-					if active == cached {
-						delete(s.active, room)
-					}
-				}
-				s.bytes -= int64(cached.Bytes)
-				delete(s.completed, id)
-			}
-		}
-		if encodeErr != nil || len(encoded) > maxForgeReplayFrameBytes || len(record.Frames) >= 20000 ||
-			record.Bytes+len(encoded) > maxForgeReplayBytes-(1<<20) || s.bytes+int64(len(encoded)) > s.config.RetentionMaxBytes {
-			record.Grant.Complete = false
-			continue
-		}
-		record.Frames = append(record.Frames, frame)
-		record.Bytes += len(encoded)
-		s.bytes += int64(len(encoded))
-		record.LastTime = elapsed
+		s.appendFrame(record, frame)
 	}
 	if batch.LastSequence > record.NativeSequence {
 		record.Grant.Complete = false
 		record.NativeSequence = batch.LastSequence
 	}
+}
+
+// Caller holds the replay store lock. All frame sources share the same bounds.
+func (s *forgeReplayStore) appendFrame(record *forgeRecording, frame protocol.ForgeReplayFrame) {
+	encoded, encodeErr := json.Marshal(frame)
+	if s.bytes+int64(len(encoded)) > s.config.RetentionMaxBytes {
+		// Completed files remain downloadable on disk. Bound in-memory
+		// history independently of compression ratios and room lifetime.
+		for id, cached := range s.completed {
+			for room, active := range s.active {
+				if active == cached {
+					delete(s.active, room)
+				}
+			}
+			s.bytes -= int64(cached.Bytes)
+			delete(s.completed, id)
+		}
+	}
+	if encodeErr != nil || len(encoded) > maxForgeReplayFrameBytes || len(record.Frames) >= 20000 ||
+		record.Bytes+len(encoded) > maxForgeReplayBytes-(1<<20) || s.bytes+int64(len(encoded)) > s.config.RetentionMaxBytes {
+		record.Grant.Complete = false
+		return
+	}
+	record.Frames = append(record.Frames, frame)
+	record.Bytes += len(encoded)
+	s.bytes += int64(len(encoded))
+	record.LastTime = frame.ElapsedMS
 	record.Grant.FrameCount = len(record.Frames)
+}
+
+// Sideboarding is owned by the hub between two Forge processes. Preserve one
+// timeline entry per accepted edit without disclosing private deck partitions.
+func (h *Handler) recordSideboardOperation(r *room.Room, connectionID, caption string) {
+	s := h.forgeReplays
+	if s == nil || r.RulesMode != protocol.RulesModeForge {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	rec := s.active[r]
+	if rec == nil || rec.Grant.Finished || len(rec.Frames) == 0 {
+		return
+	}
+	frame := rec.Frames[len(rec.Frames)-1]
+	frame.Sequence++
+	frame.Kind = "Operation"
+	frame.ActorSeat = r.FindSeatByConnection(connectionID)
+	frame.Text = "Sideboarding — " + caption
+	s.appendFrame(rec, frame)
+}
+
+// The caller holds the room operation lock across the runtime replacement.
+func (h *Handler) markForgeRewind(r *room.Room, oldGame, newGame forgeRoomGame) {
+	h.collectForgeReplay(r, oldGame)
+	s := h.forgeReplays
+	if s == nil {
+		return
+	}
+	s.mu.Lock()
+	record := s.active[r]
+	if record != nil {
+		record.PendingRewind = true
+	}
+	s.mu.Unlock()
+	if record != nil {
+		h.collectForgeReplay(r, newGame)
+	}
 }
 
 // Caller holds the room operation lock; the result gate is the whole match.

@@ -561,7 +561,11 @@ func waitForInitialForgePrompt(game forgeRoomGame) error {
 }
 
 func waitForForgePromptChange(game forgeRoomGame, previousPromptID int64) error {
-	ctx, cancel := context.WithTimeout(context.Background(), runtimeTimeout(game.client, forgePromptTimeout))
+	return waitForForgePromptChangeContext(context.Background(), game, previousPromptID)
+}
+
+func waitForForgePromptChangeContext(parent context.Context, game forgeRoomGame, previousPromptID int64) error {
+	ctx, cancel := context.WithTimeout(parent, runtimeTimeout(game.client, forgePromptTimeout))
 	defer cancel()
 	if waiter, ok := game.client.(interface {
 		AwaitPrompt(context.Context, string, int64) (json.RawMessage, bool, error)
@@ -583,7 +587,7 @@ func waitForForgePromptChange(game forgeRoomGame, previousPromptID int64) error 
 			// Adapter 29 uses an empty result for both completion and timeout.
 			// The wait may have consumed its deadline, so give this one bounded
 			// authoritative check its own context rather than assuming progress.
-			resultCtx, resultCancel := context.WithTimeout(context.Background(), runtimeTimeout(game.client, forgeSnapshotTimeout))
+			resultCtx, resultCancel := context.WithTimeout(parent, runtimeTimeout(game.client, forgeSnapshotTimeout))
 			gameOver, err := game.client.GameOver(resultCtx, game.sessionID)
 			resultCancel()
 			if err != nil {

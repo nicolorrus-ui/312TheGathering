@@ -282,6 +282,10 @@ func fixturePayloadForType(messageType string) any {
 		return &RulesGameSnapshot{}
 	case TypeRulesPrompt:
 		return &RulesPrompt{}
+	case TypeRulesRewind:
+		return &RulesRewind{}
+	case TypeRulesRewindStatus:
+		return &RulesRewindStatus{}
 	case TypeRulesRespond:
 		return &RulesRespond{}
 	case TypeRulesResponded:

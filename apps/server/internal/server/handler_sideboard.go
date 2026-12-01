@@ -100,6 +100,11 @@ func (h *Handler) handleSideboardMove(sess *Session, env protocol.Envelope) erro
 		h.sendError(sess, env.ID, code, err.Error())
 		return nil
 	}
+	caption := "Move one card from " + request.FromZone + " to " + request.ToZone
+	if request.ClearMainboard {
+		caption = "Clear the main deck"
+	}
+	h.recordSideboardOperation(r, sess.ConnectionID, caption)
 	if res.Reply != nil {
 		res.Reply.ID = env.ID
 		h.send(sess, *res.Reply)
@@ -135,6 +140,11 @@ func (h *Handler) handleSideboardSetCommander(sess *Session, env protocol.Envelo
 		h.sendError(sess, env.ID, code, err.Error())
 		return nil
 	}
+	caption := "Remove commander designation"
+	if request.Designated {
+		caption = "Designate a commander"
+	}
+	h.recordSideboardOperation(r, sess.ConnectionID, caption)
 	if res.Reply != nil {
 		res.Reply.ID = env.ID
 		h.send(sess, *res.Reply)
@@ -170,6 +180,11 @@ func (h *Handler) handleSideboardReady(sess *Session, env protocol.Envelope) err
 		h.sendError(sess, env.ID, code, err.Error())
 		return nil
 	}
+	caption := "Unlock sideboard changes"
+	if request.Ready {
+		caption = "Confirm sideboard changes"
+	}
+	h.recordSideboardOperation(r, sess.ConnectionID, caption)
 	for _, event := range res.Broadcast {
 		if event.Type == protocol.TypeSideboardCompleted {
 			h.cancelSideboardExpiration(r.ID)

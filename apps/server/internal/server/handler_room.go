@@ -71,7 +71,7 @@ func (h *Handler) handleRoomCreate(sess *Session, env protocol.Envelope) error {
 		return nil
 	}
 	if h.config.ClubMode && !validClubRoom(rc) {
-		h.sendError(sess, env.ID, protocol.ErrInvalidMessage, "Club rooms require supported server Forge settings")
+		h.sendError(sess, env.ID, protocol.ErrInvalidMessage, "Unsupported Club room settings")
 		return nil
 	}
 	if rc.Practice && (!h.config.ClubMode || !h.forgeAIAvailable()) {

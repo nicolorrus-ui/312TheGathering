@@ -571,8 +571,8 @@ type GameSaid struct {
 	LogID  int64  `json:"logId"`
 }
 
-// GameCreateToken creates one public, battlefield-only token using an English
-// token-catalog printing selected by the client. The server validates bounded
+// GameCreateToken creates one public, battlefield-only token. A custom token
+// uses empty setCode and collectorNumber fields. The server validates bounded
 // identity fields and remains authoritative for the instance id and position.
 type GameCreateToken struct {
 	Name            string        `json:"name"`

@@ -119,7 +119,15 @@ func (h *Handler) handleGameCommand(sess *Session, env protocol.Envelope,
 func (h *Handler) handleSideboardChooseStartingPlayer(sess *Session, env protocol.Envelope) error {
 	var request protocol.SideboardChooseStartingPlayer
 	return h.handleGameCommand(sess, env, &request, func(r *room.Room) (room.Result, error) {
-		return h.hub.ChooseStartingPlayer(sess.ConnectionID, request, r)
+		result, err := h.hub.ChooseStartingPlayer(sess.ConnectionID, request, r)
+		if err == nil {
+			caption := "Choose to draw"
+			if request.StartingSeat == r.FindSeatByConnection(sess.ConnectionID) {
+				caption = "Choose to play first"
+			}
+			h.recordSideboardOperation(r, sess.ConnectionID, caption)
+		}
+		return result, err
 	}, gameCommandOptions{})
 }
 func (h *Handler) handleGameSetLibraryTopRevealed(sess *Session, env protocol.Envelope) error {

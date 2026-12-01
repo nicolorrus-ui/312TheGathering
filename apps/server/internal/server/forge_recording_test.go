@@ -53,12 +53,26 @@ func recordingFixture(t *testing.T) (*Handler, *room.Room, forgeRoomGame, []*Ses
 	return h, r, game, players
 }
 
-func TestClubSkipsReplayCollection(t *testing.T) {
-	h, r, game, _ := recordingFixture(t)
-	h.config.ClubMode = true
-	h.collectForgeReplay(r, game)
-	if h.forgeReplays.active[r] != nil {
-		t.Fatal("the Club should not collect replay frames")
+func TestRewindPreservesPlayedBranchAndSkipsRebuiltPrefix(t *testing.T) {
+	h, r, oldGame, _ := recordingFixture(t)
+	h.collectForgeReplay(r, oldGame)
+	original := oldGame.client.(recordingRuntime).batch.Frames[0]
+	rebuilt := original
+	rebuilt.Sequence = 2
+	newGame := oldGame
+	batch := &forge.ReplayBatch{Complete: true, LastSequence: 2, Frames: []forge.ReplayFrame{original, rebuilt}}
+	newGame.client = recordingRuntime{batch: batch}
+	h.markForgeRewind(r, oldGame, newGame)
+	next := original
+	next.Sequence = 3
+	next.Kind = "Operation"
+	batch.LastSequence = 3
+	batch.Frames = append(batch.Frames, next)
+	h.collectForgeReplay(r, newGame)
+	record := h.forgeReplays.active[r]
+	if len(record.Frames) != 3 || record.Frames[0].Kind != original.Kind || record.Frames[1].Kind != "Rewind" ||
+		record.Frames[2].Sequence != 3 || record.Frames[2].Kind != "Operation" || !record.Grant.Complete {
+		t.Fatalf("unexpected rewind recording: %+v", record.Frames)
 	}
 }
 
@@ -79,6 +93,15 @@ func recordingRead(t *testing.T, h *Handler, sess *Session, id, token string) pr
 	default:
 		t.Fatal("no replay response")
 		return protocol.Envelope{}
+	}
+}
+
+func TestClubCollectsPrivateReplayFrames(t *testing.T) {
+	h, r, game, _ := recordingFixture(t)
+	h.config.ClubMode = true
+	h.collectForgeReplay(r, game)
+	if !clubCommandAllowed(protocol.TypeForgeReplayGet) || len(h.forgeReplays.active[r].Frames) != 1 {
+		t.Fatal("Club participants cannot download a private recording")
 	}
 }
 

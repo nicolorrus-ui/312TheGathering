@@ -128,6 +128,11 @@ func (h *Handler) sendResumedRoomState(sess *Session, r *room.Room, envelopes []
 	if r.RulesMode == protocol.RulesModeForge && r.Phase == protocol.RoomPhaseStarted {
 		if _, alive := h.forgeGame(r.ID); alive {
 			h.fanoutRulesTable(r)
+			if game, ok := h.forgeGame(r.ID); ok && game.rewind != nil && game.rewind.pending != nil {
+				if _, err := h.hub.RulesActorSeat(r, sess.ConnectionID); err == nil {
+					h.sendRewindStatus(sess, "", *game.rewind.pending)
+				}
+			}
 		} else {
 			h.fanoutGameProjections(r)
 		}

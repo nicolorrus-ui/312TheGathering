@@ -120,7 +120,7 @@ func (h *Handler) handleRulesRespond(sess *Session, env protocol.Envelope) error
 	if remote, ok := game.client.(*forgehost.Runtime); ok {
 		err = remote.SubmitPlayerAction(ctx, game.sessionID, response, request.PeerBinding, env.ID)
 	} else {
-		err = game.client.SubmitAction(ctx, game.sessionID, response)
+		err = h.submitRewindableAction(ctx, r, game, rawPrompt, response, playerIndex)
 	}
 	cancel()
 	if err != nil {
