@@ -66,6 +66,14 @@ export async function checkLoyalty(ctx) {
   assert(plant, "the +1 ability made a Plant");
   for (const peer of [...seats, watch]) {
     assert.equal(await peer.page.locator(`.battlefield [data-card-id="${plant.id}"] [data-loyalty]`).count(), 0);
+    const tappedCenters = await peer.page.locator(".field-piece > .card-slot.tapped .table-card").evaluateAll(cards =>
+      cards.map(card => {
+        const slot = card.closest(".field-piece").getBoundingClientRect();
+        const face = card.getBoundingClientRect();
+        return Math.abs((face.left + face.right - slot.left - slot.right) / 2);
+      }));
+    assert(tappedCenters.length >= 3 && tappedCenters.every(distance => distance <= 1),
+      `tapped mana sources rotate around their battlefield positions for ${peer.name}`);
     await until(async () => peer.page.evaluate(() => {
       const root = document.scrollingElement;
       return root.scrollWidth <= innerWidth + 1 && root.scrollHeight <= innerHeight + 1 &&

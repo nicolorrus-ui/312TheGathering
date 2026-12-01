@@ -33,7 +33,7 @@ function hostOf(card: Card, cards: Map<string, Card>) {
   return host;
 }
 
-function reconcile(previous: Slot[], cards: Map<string, Card>, auto: boolean, frozen: boolean, fresh: Set<string>) {
+function reconcile(previous: Slot[], cards: Map<string, Card>, auto: boolean, frozen: boolean, fresh: Map<string, number>) {
   const old = new Map(previous.filter(slot => !fresh.has(slot.id)).map(slot => [slot.id, slot]));
   const planned = new Map<string, Slot>();
   for (const card of cards.values()) {
@@ -53,7 +53,8 @@ function reconcile(previous: Slot[], cards: Map<string, Card>, auto: boolean, fr
       const lane = previous.find(slot => slot.seat === seat && slot.group === group) ?? previous.find(slot => slot.seat === seat);
       if (lane) { group = lane.group; root = card.id; }
     }
-    planned.set(card.id, { id: card.id, seat, group, root, parent: root !== card.id ? card.attachedTo : undefined });
+    planned.set(card.id, { id: card.id, seat, group, root, parent: root !== card.id ? card.attachedTo : undefined,
+      enteredAt: fresh.get(card.id) ?? old.get(card.id)?.enteredAt });
   }
   const result: Slot[] = [];
   for (const prior of previous) {
@@ -94,8 +95,8 @@ export function useBattlefieldLayout(scope: string, viewer: string, permanents: 
   // footprint until the next decision says the player has finished choosing.
   const frozen = selecting || Boolean(awaitingPrompt && prior?.frozen);
   const moveId = Math.max(saved.moveId, moves?.at(-1)?.id ?? 0);
-  const fresh = new Set((moves ?? []).filter(m => m.id > saved.moveId && m.to.zone === "battlefield" && m.to.objectId)
-    .map(m => m.to.objectId!));
+  const fresh = new Map((moves ?? []).filter(m => m.id > saved.moveId && m.to.zone === "battlefield" && m.to.objectId)
+    .map(m => [m.to.objectId!, m.id]));
   const cards = useMemo(() => new Map(permanents.map(c => [c.id, c])), [permanents]);
   // Beyond the retained move history a physical ID may have left and returned.
   const historyGap = moves?.length && moves[0].id > saved.moveId + 1;
@@ -226,6 +227,8 @@ function segments(line: Line, same: (a: Slot, b: Slot) => boolean) {
   return result;
 }
 
+function slotKey(slot: Slot) { return `${slot.id}/${slot.enteredAt ?? 0}`; }
+
 export function BattlefieldRows({ field, seat, sheet, players, renderCard, selected, choices, choiceKey }: {
   field: Field; seat: number; sheet: Sheet; players: Player[]; renderCard: (card: Card) => ReactNode;
   selected: (id: string) => boolean; choices: ReadonlySet<string>; choiceKey: string;
@@ -238,15 +241,15 @@ export function BattlefieldRows({ field, seat, sheet, players, renderCard, selec
   useLayoutEffect(() => {
     if (handled.current === choiceKey) return;
     handled.current = choiceKey;
-    const relevant = sheet.lines.map(line => line.some(({ slot }) => choices.has(slot.id)));
+    const relevant = sheet.lines.map(line => line.some(({ slot, vacant }) => !vacant && choices.has(slot.id)));
     if (relevant.slice(page * sheet.perPage, (page + 1) * sheet.perPage).includes(true)) return;
     const first = relevant.indexOf(true);
     if (first >= 0) setRequested(Math.floor(first / sheet.perPage));
   }, [choiceKey, choices, page, sheet]);
   const visible = sheet.lines.slice(page * sheet.perPage, (page + 1) * sheet.perPage);
-  const selectedCount = count > 1 ? sheet.lines.flat().filter(({ slot }) => selected(slot.id)).length : 0;
+  const selectedCount = count > 1 ? sheet.lines.flat().filter(({ slot, vacant }) => !vacant && selected(slot.id)).length : 0;
   if (!visible.length) return null;
-  const pitch = new Map(visible.flatMap(line => line.slice(0, -1).map((cell, i) => [cell.slot.id, line[i + 1].x - cell.x] as const)));
+  const pitch = new Map(visible.flatMap(line => line.slice(0, -1).map((cell, i) => [cell, line[i + 1].x - cell.x] as const)));
   const edge = Math.ceil(.29 * sheet.paper) + 2;
   const faceHeight = sheet.paper * 1.39;
   return <div className="field-sheet" style={{ "--field-card-width": sheet.paper + "px",
@@ -254,22 +257,23 @@ export function BattlefieldRows({ field, seat, sheet, players, renderCard, selec
     {visible.map((line, index) => segments(line, (a, b) => a.group === b.group).map(row => {
       const group = row[0].slot.group;
       const left = row[0].x - edge;
-      return <div key={row[0].slot.id} role="group" aria-label={field.auto ? labels[group] : "Battlefield row"}
+      return <div key={slotKey(row[0].slot)} role="group" aria-label={field.auto ? labels[group] : "Battlefield row"}
         data-field-group={group} data-covered={index < visible.length - 1 && sheet.pitchY < faceHeight || undefined} className={`permanents field-row ${group === "resources" ? "lands" : ""}`}
         style={{ top: index * sheet.pitchY, left, height: sheet.outerHeight, width: row.at(-1)!.x - left + sheet.paper + edge }}>
         {segments(row, (a, b) => a.root === b.root).map(cluster => {
           const root = cluster[0].slot.root;
-          const linked = cluster.some(({ slot }) => field.cards.get(slot.id)?.attachedTo);
+          const linked = cluster.some(({ slot, vacant }) => !vacant && field.cards.get(slot.id)?.attachedTo);
           const start = cluster[0].x;
-          return <div key={root} className="field-cluster" data-host={field.cards.has(root) ? root : undefined}
+          return <div key={slotKey(cluster[0].slot)} className="field-cluster" data-host={cluster.some(cell => !cell.vacant) && field.cards.has(root) ? root : undefined}
             data-linked={linked || undefined} style={{ left: start - left, top: (sheet.outerHeight - faceHeight) / 2,
               width: cluster.at(-1)!.x - start + sheet.paper, height: faceHeight }}>
-            {cluster.map(({ slot, x }) => {
-              const card = field.cards.get(slot.id);
+            {cluster.map(cell => {
+              const { slot, x } = cell;
+              const card = cell.vacant ? undefined : field.cards.get(slot.id);
               const host = card?.attachedTo && field.cards.get(card.attachedTo);
               const controller = card && card.controllerSeat !== seat && players.find(p => p.seat === card.controllerSeat);
-              return <div key={slot.id} className="field-piece" data-object={card?.id} aria-hidden={!card || undefined}
-                style={{ left: x - start }} data-overlapped={(pitch.get(slot.id) ?? Infinity) < sheet.paper * 1.2 || undefined}
+              return <div key={slotKey(slot)} className="field-piece" data-object={card?.id} aria-hidden={!card || undefined}
+                style={{ left: x - start }} data-overlapped={(pitch.get(cell) ?? Infinity) < sheet.paper * 1.2 || undefined}
                 data-attached-to={host ? host.id : undefined} data-linked={host ? true : undefined}
                 role={host || controller ? "group" : undefined} aria-label={host || controller ?
                   [host && `Attached to ${publicName(host)}`, controller && `Controlled by ${controller.name}`].filter(Boolean).join(". ") : undefined}

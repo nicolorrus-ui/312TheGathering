@@ -25,14 +25,14 @@ const groups = ["creatures", "utility", "resources"];
 
 try {
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
-  let socket, mine = initial, away = other;
+  let socket, mine = initial, away = other, cardMoves = [];
   let promptId = 0, step = "main1";
   const errors = [], outbound = [];
   page.on("pageerror", error => errors.push(error.message));
   const send = (type, payload) => socket.send(JSON.stringify({ type, payload }));
   function snapshot() {
     const zones = [mine, away].map((cards, ownerSeat) => ({ ownerSeat, zone: "battlefield", count: cards.length, cards }));
-    send("rules.snapshot", { roomId, gameId, players, zones, turn: 4, step, activeSeat: 0, prioritySeat: 0, stack: [], gameOver: false });
+    send("rules.snapshot", { roomId, gameId, players, zones, cardMoves, turn: 4, step, activeSeat: 0, prioritySeat: 0, stack: [], gameOver: false });
   }
   await page.route("**/assets/cards/index.json", route => route.fulfill({ json: { version: 1, names: {}, printings: {} } }));
   await page.route("**/card-art?**", route => route.fulfill({ status: 404, body: "" }));
@@ -147,6 +147,43 @@ try {
   await piece("hidden").waitFor({ state: "detached" });
   assert(await home.evaluate(e => e.scrollHeight <= e.clientHeight + 1),
     "two developed rows fit beside an empty opposing battlefield");
+
+  // A physical ID survives exile and return. Even across two objects returning
+  // at once, each old footprint stays still and the new card is clickable once.
+  mine = [land, utility, host];
+  away = [aura];
+  snapshot();
+  await home.locator('[data-object="aura"][data-attached-to="host"]').waitFor();
+  send("rules.prompt", { roomId, gameId, promptId: ++promptId, kind: "chooseBoardTargets", pending: true, supported: true,
+    title: "Choose permanents", minSelections: 0, maxSelections: 3, choices: [], options: [], cards: [], contextCards: [],
+    orderItems: [], scryDestinations: [], combatSources: [], combatTargets: [], damageTargets: [],
+    targets: [land, utility, aura].map(c => ({ kind: "card", objectId: c.id, responseId: c.id })) });
+  await page.getByRole("status", { name: "Battlefield choice" }).waitFor();
+  const beforeBlink = await Promise.all([land, utility, host, aura].map(c => position(c.id)));
+  const move = (id, c, from, to, seat) => ({ id, from: { zone: from, seat: 0, objectId: c.id }, to: { zone: to, seat, objectId: c.id } });
+  mine = [host];
+  cardMoves = [move(1, land, "battlefield", "exile", 0), move(2, utility, "battlefield", "exile", 0)];
+  snapshot();
+  await piece("land").waitFor({ state: "detached" });
+  await piece("utility").waitFor({ state: "detached" });
+  mine = [host, utility];
+  away = [aura, { ...land, controllerSeat: 1 }];
+  cardMoves = [...cardMoves, move(3, land, "exile", "battlefield", 1), move(4, utility, "exile", "battlefield", 0)];
+  snapshot();
+  await page.locator('.battlefield.away [data-object="land"]').waitFor();
+  await home.locator('[data-object="utility"]').waitFor();
+  for (const c of [land, utility, aura]) {
+    assert.equal(await piece(c.id).count(), 1, c.id + " has exactly one selectable battlefield position");
+    await piece(c.id).locator("button").click({ trial: true });
+  }
+  assert.notDeepEqual(await position("utility"), beforeBlink[1], "same-seat reentry gets a new position");
+  assert.deepEqual(await Promise.all([host, aura].map(c => position(c.id))), beforeBlink.slice(2));
+  const emptyPositions = await home.locator('.field-piece[aria-hidden="true"]').evaluateAll(entries => entries.map(e => {
+    const r = e.getBoundingClientRect(); return [r.x, r.y, r.width, r.height];
+  }));
+  for (const original of beforeBlink.slice(0, 2)) {
+    assert(emptyPositions.some(position => position.every((n, i) => n === original[i])), "each old footprint stayed empty");
+  }
   assert(!outbound.includes("rules.respond"));
   assert.deepEqual(errors, []);
   console.log("PASS mirrored battlefield groups, real attachment IDs, stable tapping and selection geometry, scoped layout controls, mobile width");

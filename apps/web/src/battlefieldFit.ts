@@ -2,8 +2,8 @@
 // SPDX-FileCopyrightText: 2026 Hexproof contributors
 
 export type Group = "resources" | "utility" | "creatures";
-export type Slot = { id: string; seat: number; group: Group; root: string; parent?: string };
-type Cell = { slot: Slot; x: number };
+export type Slot = { id: string; seat: number; group: Group; root: string; parent?: string; enteredAt?: number };
+type Cell = { slot: Slot; x: number; vacant?: true };
 export type Line = Cell[];
 type Sides<T> = [T, T];
 export type Sheet = { lines: Line[]; perPage: number; pitchX: number; pitchY: number; paper: number; outerHeight: number };
@@ -98,13 +98,24 @@ export function fitBattlefields(clusters: Sides<Slot[][]>, size: Size) {
 export function addToFrozenSheet(sheet: Sheet, clusters: Slot[][], width: number): Sheet {
   // A snapshot may add or remove a permanent while the player is aiming.
   // Existing centres and the divider stay fixed until that decision finishes.
-  const seen = new Set(sheet.lines.flat().map(cell => cell.slot.id));
-  const arrivals = clusters.flat().filter(slot => !seen.has(slot.id));
-  if (!arrivals.length) return sheet;
+  const pending = new Map(clusters.flat().map(slot => [slot.id, slot]));
+  let changed = false;
+  const lines = sheet.lines.map(line => line.map(cell => {
+    if (cell.vacant) return cell;
+    const current = pending.get(cell.slot.id);
+    if (current && current.enteredAt === cell.slot.enteredAt) {
+      pending.delete(cell.slot.id);
+      return cell;
+    }
+    // The same physical ID can return to this seat or another one. Leave
+    // its old footprint empty, with the new incarnation appended below.
+    changed = true;
+    return { ...cell, vacant: true as const };
+  }));
+  if (!changed && !pending.size) return sheet;
   const edge = Math.ceil(.29 * sheet.paper) + 2;
   const rightmost = width - pagerWidth - sheet.paper - edge;
-  const lines = sheet.lines.map(line => [...line]);
-  for (const slot of arrivals) {
+  for (const slot of pending.values()) {
     let line = lines.at(-1);
     const last = line?.at(-1);
     let x = last ? last.x + sheet.pitchX + (last.slot.group === slot.group ? 0 : 12) : edge;

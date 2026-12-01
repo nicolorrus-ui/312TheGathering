@@ -206,7 +206,7 @@ export function Board({ game, seat, prompt, locked, rejectedAutomation = false, 
   const opponent = game.players.find((player) => player.seat !== seat);
   const allPermanents = useMemo(() => game.zones.filter(zone => zone.zone === "battlefield").flatMap(zone => zone.cards ?? []), [game.zones]);
   const selecting = Boolean(!game.gameOver && decision?.supported &&
-    (decision.targets?.length || decision.combatSources?.length ||
+    (decision.targets?.length || decision.combatSources?.length || isManaChoice(decision) ||
       ["chooseCards", "chooseBoardTargets", "mulliganPutBack", "chooseAttackers", "chooseBlockers", "payManaCost",
         "chooseDamageAssignmentOrder", "chooseCombatDamageAssignment"].includes(decision.kind)));
   const field = useBattlefieldLayout(scope, JSON.stringify(spectating ? ["spectator"] : ["seat", owner?.name]),

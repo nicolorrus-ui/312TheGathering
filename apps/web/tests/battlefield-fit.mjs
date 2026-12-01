@@ -2,6 +2,7 @@
 // SPDX-FileCopyrightText: 2026 Hexproof contributors
 
 import assert from "node:assert/strict";
+import { EventEmitter, once } from "node:events";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { chromium } from "playwright-core";
@@ -89,11 +90,23 @@ async function traverse(page, seat, visit) {
   }
 }
 
+async function clickCenter(page, button) {
+  await button.and(page.locator(":enabled")).waitFor();
+  const point = await button.evaluate(element => {
+    const r = element.getBoundingClientRect(), x = r.x + r.width / 2, y = r.y + r.height / 2;
+    return element.contains(document.elementFromPoint(x, y)) ? [x, y] : null;
+  });
+  const label = await button.getAttribute("aria-label") ?? await button.textContent();
+  assert.ok(point, "the center of " + label + " must be clickable");
+  await page.mouse.click(...point);
+}
+
 const layouts = [
   ["home-heavy", 1440, 900, true, false], ["away-heavy", 1440, 900, false, true],
   ["both-heavy", 1440, 900, true, true], ["laptop", 1024, 720, true, true], ["narrow", 390, 844, true, true],
   ["watch", 1440, 900, true, true, true], ["watch-narrow", 390, 844, true, false, true],
   ["stack", 1440, 900, true, true, false, true],
+  ["landscape-stack", 844, 390, false, false, false, true], ["small-landscape-stack", 568, 320, false, false, false, true],
 ];
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM ?? "/usr/bin/chromium",
   args: ["--no-sandbox", "--disable-dev-shm-usage"] });
@@ -113,12 +126,12 @@ async function check([label, width, height, home, away, watch, stack]) {
     const room = { roomId, name: "Club duel", phase: "started", seats: players.map(p => ({ occupied: true, displayName: p.name })),
       liveDeckLists: players.map(p => ({ seat: p.seat, name: p.seat ? "Bant" : "Selesnya", mainboard: [{ count: 8, name: "Forest", setCode: "", collectorNumber: "" }], sideboard: [] })) };
     let send;
-    const responses = [];
+    const events = new EventEmitter();
     await page.routeWebSocket("**/ws", socket => {
       send = (type, payload) => socket.send(JSON.stringify({ type, payload }));
       socket.onMessage(raw => {
         const { type, payload } = JSON.parse(raw.toString());
-        if (type === "rules.respond") responses.push(payload);
+        if (type === "rules.respond") events.emit("response", payload);
         if (type !== "session.hello") return;
         send("session.welcome", { roomId, seat: 0, role: watch ? "spectator" : "player", resumeToken: "test-seat", resumed: true, forgeRulesAvailable: true });
         send("room.snapshot", room); send("rules.snapshot", game);
@@ -206,10 +219,11 @@ async function check([label, width, height, home, away, watch, stack]) {
       // a token and a tapped land. Confirm the specific IDs that actually reached the wire.
       const all = fields.flat();
       const crowdedSeat = home ? 0 : 1;
-      const ids = [`aura-${crowdedSeat}`, `creature-${crowdedSeat}-1`, `land-${crowdedSeat}-1`];
+      const ids = home || away ? [`aura-${crowdedSeat}`, `creature-${crowdedSeat}-1`, `land-${crowdedSeat}-1`] : ["creature-1-0", "land-1-0"];
+      const targets = all.map(c => ({ kind: "card", objectId: c.id, responseId: c.id, name: c.identity.name, label: c.identity.name }));
+      if (stack) targets.push({ kind: "spell", objectId: "spell", responseId: "stack-spell", label: "Swords to Plowshares" });
       send("rules.prompt", { roomId, gameId, promptId: 1, pending: true, supported: true, kind: "chooseBoardTargets", title: "Choose permanents",
-        minSelections: 0, maxSelections: 3, options: [], choices: [], cards: [], contextCards: [],
-        targets: all.map(c => ({ kind: "card", objectId: c.id, responseId: c.id, name: c.identity.name, label: c.identity.name })) });
+        minSelections: 0, maxSelections: ids.length + (stack ? 1 : 0), options: [], choices: [], cards: [], contextCards: [], targets });
       await page.getByRole("status", { name: "Battlefield choice" }).waitFor();
       for (const id of ids) {
         const clicked = await traverse(page, crowdedSeat, async measured => {
@@ -221,8 +235,22 @@ async function check([label, width, height, home, away, watch, stack]) {
         assert.ok(clicked, "target remains under the pointer on " + label + ": " + id);
         assert.equal(await page.locator(`button[data-card-id="${id}"]`).getAttribute("aria-pressed"), "true");
       }
-      await page.getByRole("button", { name: "Confirm", exact: true }).click();
-      assert.deepEqual(responses.at(-1)?.targetIds, ids);
+      if (stack) {
+        assert.equal(await page.getByRole("button", { name: "Collapse stack" }).getAttribute("aria-expanded"), "true");
+        const spell = page.getByRole("button", { name: "Swords to Plowshares", exact: true });
+        await clickCenter(page, spell);
+        assert.equal(await spell.getAttribute("aria-pressed"), "true");
+      }
+      const [[selection]] = await Promise.all([once(events, "response", { signal: AbortSignal.timeout(5000) }),
+        clickCenter(page, page.getByRole("button", { name: "Confirm", exact: true }))]);
+      assert.deepEqual(selection.targetIds, stack ? [...ids, "stack-spell"] : ids);
+      if (stack && height <= 390) {
+        send("rules.prompt", { roomId, gameId, promptId: 2, pending: true, supported: true, kind: "chooseAction",
+          options: [{ kind: "pass", responseId: "$pass", label: "Pass priority" }], choices: [], targets: [], cards: [] });
+        const [[pass]] = await Promise.all([once(events, "response", { signal: AbortSignal.timeout(5000) }),
+          clickCenter(page, page.getByRole("button", { name: "Pass priority", exact: true }))]);
+        assert.deepEqual(pass, { gameId, promptId: 2, responseId: "$pass" });
+      }
     }
   } finally { await context.close(); }
 }
