@@ -97,8 +97,11 @@ func main() {
 		"path to the Forge runtime home containing card scripts (defaults to HEXPROOF_FORGE_HOME)")
 	forgeJava := flag.String("forge-java", forgeJavaDefault,
 		"Java command for the Forge runtime (defaults to HEXPROOF_FORGE_JAVA or java)")
-	forgeMaxGames := flag.String("max-forge-games", forgeMaxGamesDefault(),
-		"maximum concurrent Forge games, including startup (positive integer; defaults to HEXPROOF_FORGE_MAX_GAMES or 1)")
+	var forgeMaxGames *string
+	flag.Func("max-forge-games", "maximum concurrent Forge games, including startup (defaults to 10 in Club or 1 elsewhere; configurable via CLUB_MAX_GAMES in Club or HEXPROOF_FORGE_MAX_GAMES)", func(value string) error {
+		forgeMaxGames = &value
+		return nil
+	})
 	forgeGamesPerJVM := flag.Int("forge-games-per-jvm", 1,
 		"games per isolated Forge worker (1: dedicated processes; 2-4: shared JVM, requires adapter 3)")
 	allowPlayerHosting := flag.Bool("allow-player-hosting", false, "allow trusted players to host Forge through the relay")
@@ -123,7 +126,8 @@ func main() {
 		fmt.Fprintf(os.Stdout, "hexproof-server %s\n", buildinfo.Version)
 		return
 	}
-	maxForgeGames, err := parseForgeGameLimit(*forgeMaxGames)
+	clubMode := *clubWebRoot != ""
+	maxForgeGames, err := forgeGameLimit(forgeMaxGames, clubMode)
 	if err != nil {
 		log.Fatalf("hexproof-server: %v", err)
 	}
@@ -139,7 +143,6 @@ func main() {
 			log.Fatal("hexproof-server: invalid account service key length")
 		}
 	}
-	clubMode := *clubWebRoot != ""
 	if *clubOffline {
 		if !clubMode {
 			log.Fatal("hexproof-server: -club-offline requires -club-web-root")
@@ -368,17 +371,28 @@ func forgeRuntimeDefaults() (string, string, string) {
 		os.Getenv("HEXPROOF_FORGE_HOME"), javaCommand
 }
 
-func forgeMaxGamesDefault() string {
-	if value, set := os.LookupEnv("HEXPROOF_FORGE_MAX_GAMES"); set {
-		return value
+func forgeGameLimit(override *string, clubMode bool) (int, error) {
+	if override != nil {
+		return parseForgeGameLimit(*override)
 	}
-	return strconv.Itoa(server.DefaultConfig().MaxForgeGames)
+	if clubMode {
+		if value := os.Getenv("CLUB_MAX_GAMES"); value != "" {
+			return parseForgeGameLimit(value)
+		}
+	}
+	if value, set := os.LookupEnv("HEXPROOF_FORGE_MAX_GAMES"); set {
+		return parseForgeGameLimit(value)
+	}
+	if clubMode {
+		return 10, nil
+	}
+	return server.DefaultConfig().MaxForgeGames, nil
 }
 
 func parseForgeGameLimit(value string) (int, error) {
 	limit, err := strconv.Atoi(strings.TrimSpace(value))
 	if err != nil || limit < 1 {
-		return 0, fmt.Errorf("-max-forge-games / HEXPROOF_FORGE_MAX_GAMES must be a positive integer")
+		return 0, fmt.Errorf("-max-forge-games / CLUB_MAX_GAMES / HEXPROOF_FORGE_MAX_GAMES must be a positive integer")
 	}
 	return limit, nil
 }
