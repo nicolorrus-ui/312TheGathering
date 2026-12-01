@@ -63,14 +63,17 @@ async function practiceAndResume() {
     await waitFor(() => player.welcome?.resumed, "resume during practice startup");
   }
   const initial = await waitFor(() => player.game, "practice start");
-  assert.equal(initial.players[1].name, "Practice opponent");
+  assert.equal(initial.players[1].name, "Practice opponent · UrzaTron");
 
-  for (let attempt = 0; attempt < 18 && player.game.turn < 3; attempt++) {
+  const field = (seat) => player.game.zones.find((zone) => zone.zone === "battlefield" && zone.ownerSeat === seat)?.cards ?? [];
+  const landsInPlay = () => field(0).some((card) => card.identity?.name === "Mountain") &&
+    field(1).some((card) => card.identity?.name === "Urza's Tower");
+  while (!landsInPlay() && player.game.turn < 4) {
     const prompt = await waitFor(() => player.prompt?.pending && player.prompt, "human practice prompt");
     if (prompt.kind === "mulligan") await button(player.page, "Keep hand").click();
     else if (prompt.kind === "chooseAction") {
       const readyLand = player.page.getByRole("region", { name: "Your hand" }).locator('[data-actionable="true"][aria-label="Mountain"]').first();
-      if (player.game.zones.every((zone) => zone.zone !== "battlefield" || zone.cards.length === 0) && await readyLand.count()) {
+      if (!field(0).length && await readyLand.count()) {
         await readyLand.dragTo(player.page.getByRole("region", { name: "Your battlefield" }), { targetPosition: { x: 12, y: 12 } });
       } else await button(player.page, "Pass priority").click();
     } else if (prompt.kind === "chooseBoolean") {
@@ -79,12 +82,10 @@ async function practiceAndResume() {
     } else {
       await player.page.locator(".decision .choices button").first().click();
     }
-    await waitFor(() => player.prompt?.promptId !== prompt.promptId || player.game.turn >= 3,
+    await waitFor(() => player.prompt?.promptId !== prompt.promptId || landsInPlay(),
       `Forge advance from ${prompt.kind} on turn ${player.game.turn}, step ${player.game.step}`);
   }
-  assert.ok(player.game.turn >= 3, "passive opponent must allow turn advancement");
-  assert.ok(player.game.zones.some((zone) => zone.zone === "battlefield" && zone.ownerSeat === 0 && zone.cards.some((card) => card.identity?.name === "Mountain")));
-  assert.ok(!player.game.zones.some((zone) => zone.zone === "battlefield" && zone.ownerSeat === 1 && zone.cards.length > 0));
+  assert.ok(landsInPlay(), "the player played Mountain and the Modern opponent played Urza's Tower");
   const gameId = player.game.gameId;
   const roomId = player.game.roomId;
   await player.page.reload();
@@ -101,7 +102,7 @@ async function practiceAndResume() {
   await concede(player.page);
   await waitFor(() => player.game?.gameOver, "practice finished");
   await context.close();
-  console.log("Practice advanced turns with no AI plays, accepted a real card drag, and resumed the same seat after reload and after closing the tab");
+  console.log("Modern practice played Urza's Tower, accepted a real card drag, and resumed the same seat after reload and after closing the tab");
 }
 
 async function registerLineup(player, checkInvalid = false) {

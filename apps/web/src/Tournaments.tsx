@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import { useState } from "react";
+import { MtgTop8Picker } from "./MtgTop8Picker";
 import { formatLabel, formats, type Deck, type DeckFormat } from "./protocol";
 import type { useSession } from "./session";
 
@@ -65,6 +66,8 @@ export function Tournaments({ session, decks }: { session: Session; decks: Deck[
 function TournamentPanel({ session, decks }: { session: Session; decks: Deck[] }) {
   const event = session.tournament!;
   const [lineup, setLineup] = useState(["", "", ""]);
+  const [imported, setImported] = useState<Deck[]>([]);
+  const choices = [...decks, ...imported];
   const [copied, setCopied] = useState(false);
   const online = session.connection === "online";
   const registered = event.participants.find((player) => player.participantId === event.participantId);
@@ -73,7 +76,10 @@ function TournamentPanel({ session, decks }: { session: Session; decks: Deck[] }
   const active = event.status === "running";
   const registration = event.status === "registration";
   const champion = event.participants.find((player) => player.participantId === event.champion);
-  const canSubmitLineup = new Set(lineup).size === 3 && lineup.every((id) => decks.some((deck) => deck.id === id));
+  const canSubmitLineup = new Set(lineup).size === 3 && lineup.every((id) => choices.some((deck) => deck.id === id));
+  function selectSlot(index: number, id: string) {
+    setLineup((slots) => slots.map((current, i) => i === index ? id : current));
+  }
   const invitation = new URL(location.pathname, location.origin);
   invitation.searchParams.set("tournament", event.tournamentId);
 
@@ -95,16 +101,21 @@ function TournamentPanel({ session, decks }: { session: Session; decks: Deck[] }
       {event.canRegister && <form onSubmit={(e) => {
         e.preventDefault();
         session.send("tournament.register", { tournamentId: event.tournamentId, lineup: conquest ? lineup.map((id) => {
-          const deck = decks.find((item) => item.id === id)!;
+          const deck = choices.find((item) => item.id === id)!;
           return { name: deck.name, format: "modern", deckFormat: event.format, mainboard: deck.mainboard, sideboard: deck.sideboard };
         }) : undefined });
       }}>
-        {conquest && lineup.map((id, index) => <label key={index}>Deck {index + 1}
-          <select value={id} required onChange={(e) => setLineup(lineup.map((current, i) => i === index ? e.target.value : current))}>
-            <option value="">Select a deck</option>{decks.map((deck) => <option key={deck.id} value={deck.id}
+        {conquest && lineup.map((id, index) => <div key={index} className="mtgtop8-lineup">
+          <label>Deck {index + 1}<select value={id} required onChange={(e) => selectSlot(index, e.target.value)}>
+            <option value="">Select a deck</option>{choices.map((deck) => <option key={deck.id} value={deck.id}
               disabled={lineup.includes(deck.id) && id !== deck.id}>{deck.name}</option>)}
-          </select>
-        </label>)}
+          </select></label>
+          {online && <MtgTop8Picker format={event.format} unavailable={lineup.filter((_, i) => i !== index)}
+            onChoose={(chosen) => {
+              setImported((items) => [...items.filter((item) => item.id !== chosen.id), chosen]);
+              selectSlot(index, chosen.id);
+            }} />}
+        </div>)}
         <button className="primary" disabled={!online || (conquest && !canSubmitLineup)}>
           {conquest ? "Validate and register lineup" : "Register as player"}
         </button>

@@ -36,6 +36,9 @@ public final class NativeAiRegressionTest {
             rejectInvalid(base);
             timeoutFailure(base);
             deckAdvisory(base);
+            for (String format : List.of("standard", "pioneer", "modern")) practicePlay(base, format);
+            NativePracticeLibraryRegressionTest.run(base);
+            NativePracticeComboRegressionTest.run(base);
             for (String tier : List.of("easy", "normal", "hard")) {
                 tactics(base, tier);
                 commanderTax(base, tier);
@@ -61,6 +64,57 @@ public final class NativeAiRegressionTest {
         setup.getAsJsonArray("players").get(aiSeat).getAsJsonObject().addProperty("ai", true);
         setup.getAsJsonArray("players").get(aiSeat).getAsJsonObject().addProperty("aiDifficulty", tier);
         return setup;
+    }
+
+    private static void practicePlay(NativeGuiBase base, String format) {
+        JsonObject config = setup("practice-" + format, 1);
+        config.addProperty("startingPlayerIndex", 0);
+        try (NativeSession session = new NativeSession(config, base); var scope = session.context.enter()) {
+            Player ai = session.game.getRegisteredPlayers().get(1);
+            Player human = session.game.getRegisteredPlayers().get(0);
+            var controller = (NativePracticeController) ai.getController();
+            require(controller.practiceFormat().equals(format) && controller.chooseStartingPlayer(true) == human,
+                    "Practice seat lost its format or starting player");
+            session.game.setAge(GameStage.Play);
+            session.game.setStartingPlayer(human);
+            session.game.getPhaseHandler().devModeSet(PhaseType.MAIN1, ai, false, 2);
+            boolean modern = format.equals("modern");
+            for (int i = 0; i < 7; i++) card(session.game, ai, "Forest", ZoneType.Hand);
+            card(session.game, ai, "Forest", ZoneType.Library);
+            card(session.game, ai, "Elvish Visionary", ZoneType.Library);
+            require(controller.mulliganKeepHand(human, 0) == modern, "Wrong practice keep decision for seven lands");
+            ai.getZone(ZoneType.Hand).setCards(List.of());
+            if (modern) {
+                List<String> lands = List.of("Urza's Tower", "Urza's Mine", "Urza's Power Plant");
+                for (String name : lands.reversed()) card(session.game, ai, name, ZoneType.Hand);
+                for (String expected : lands) {
+                    ai.incrementTurn();
+                    ai.resetLandsPlayedThisTurn();
+                    var actions = controller.chooseSpellAbilityToPlay();
+                    require(actions != null && actions.size() == 1 && actions.getFirst().isLandAbility()
+                            && actions.getFirst().getHostCard().getName().equals(expected), "Wrong Modern land on own turn " + ai.getTurn());
+                    controller.playChosenSpellAbility(actions.getFirst());
+                    require(ai.getLandsInPlay().stream().anyMatch(c -> c.getName().equals(expected)), "Tron land did not enter play");
+                }
+            } else {
+                String basic = format.equals("standard") ? "Mountain" : "Forest";
+                for (int i = 0; i < 2; i++) card(session.game, ai, basic, ZoneType.Battlefield);
+            }
+            String threat = switch (format) {
+                case "standard" -> "Hired Claw";
+                case "pioneer" -> "Tarmogoyf";
+                default -> "Wurmcoil Engine";
+            };
+            card(session.game, ai, threat, ZoneType.Hand);
+            session.game.getPhaseHandler().devModeSet(PhaseType.MAIN2, ai, false, 6);
+            session.game.getAction().checkStaticAbilities();
+            var actions = controller.chooseSpellAbilityToPlay();
+            require(actions != null && !actions.isEmpty() && actions.getFirst().isSpell()
+                    && actions.getFirst().getHostCard().getName().equals(threat), "Practice AI did not choose its playable spell");
+            controller.playChosenSpellAbility(actions.getFirst());
+            session.game.getStack().resolveStack();
+            require(ai.getCreaturesInPlay().stream().anyMatch(c -> c.getName().equals(threat)), "Practice spell failed to resolve");
+        }
     }
 
     private static void deckAdvisory(NativeGuiBase base) {

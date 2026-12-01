@@ -8,7 +8,7 @@ commit and auto-deploy settings in Render before changing the release branch.
 ## Scope and code map
 
 - 312TheGathering is a Forge-only browser platform for private 1v1 MTG games
-  for a small school club. It supports human duels, passive practice,
+  for a small school club. It supports human duels, format-specific Forge practice opponents,
   BO1/BO3, sideboarding, reconnect, Swiss with optional Top 8, and Conquest.
 - The React/TypeScript client is in `apps/web/`. Start with `Board.tsx`,
   `PhaseControls.tsx`, `Decisions.tsx`, `CardImages.tsx` and `style.css`

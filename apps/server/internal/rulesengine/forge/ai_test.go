@@ -50,6 +50,34 @@ func TestAIRequiresExplicitCapabilityDedicatedProcessAndValidDifficulty(t *testi
 	}
 }
 
+func TestFormatPracticeProfilesCrossTheStartGameBoundary(t *testing.T) {
+	for _, format := range []string{"standard", "pioneer", "modern", "legacy", "vintage", "custom"} {
+		t.Run(format, func(t *testing.T) {
+			request := validStartRequest()
+			request.DeckFormat = format
+			profile := "practice-" + format
+			if format == "custom" {
+				profile = "practice-standard"
+			}
+			request.Players[1].AI, request.Players[1].AIDifficulty = true, profile
+			client := newHelperClient(t, "ai-capable")
+			defer client.Close()
+			if _, err := client.StartGame(t.Context(), request); err != nil {
+				t.Fatal(err)
+			}
+			request.DeckFormat = "pauper"
+			if err := request.validate(); err == nil {
+				t.Fatal("practice profile accepted in an unrelated format")
+			}
+			request.DeckFormat = format
+			request.Players[1].AI = false
+			if err := request.validate(); err == nil {
+				t.Fatal("human seat accepted a practice profile")
+			}
+		})
+	}
+}
+
 func TestNativeFatalActionRetiresRuntimeWithoutDisclosingDetails(t *testing.T) {
 	client := newHelperClient(t, "action-failed")
 	defer client.Close()

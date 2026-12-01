@@ -81,7 +81,15 @@ func (request StartGameRequest) validate() error {
 	}
 	for playerIndex, player := range request.Players {
 		if player.AI {
-			if player.AIDifficulty != "easy" && player.AIDifficulty != "normal" && player.AIDifficulty != "hard" && player.AIDifficulty != "passive" {
+			switch player.AIDifficulty {
+			case "easy", "normal", "hard", "passive":
+			case "practice-standard", "practice-pioneer", "practice-modern", "practice-legacy", "practice-vintage":
+				format := strings.TrimPrefix(player.AIDifficulty, "practice-")
+				if playerIndex != 1 || request.Variant != "Constructed" ||
+					(request.DeckFormat != format && !(request.DeckFormat == "custom" && format == "standard")) {
+					return fmt.Errorf("player %d practice profile does not match the table", playerIndex)
+				}
+			default:
 				return fmt.Errorf("player %d has an invalid AI difficulty", playerIndex)
 			}
 		} else if player.AIDifficulty != "" {

@@ -193,6 +193,7 @@ func (h *Handler) handleRoomCreate(sess *Session, env protocol.Envelope) error {
 		aiDifficulty:       rc.AIDifficulty,
 		aiSource:           rc.AISource,
 		practice:           rc.Practice,
+		clubDuel:           h.config.ClubMode,
 	}, sess)
 	if err != nil {
 		code, _ := ErrCode(err)
@@ -205,7 +206,6 @@ func (h *Handler) handleRoomCreate(sess *Session, env protocol.Envelope) error {
 	defer operation.opMu.Unlock()
 	operation.mu.Lock()
 	r.ActionClockEnabled = rc.ActionClockEnabled
-	r.ClubDuel = h.config.ClubMode
 	r.ResetActionClock(time.Now())
 	initialSnapshot = r.ProjectRoomSnapshot(sess.ConnectionID, r.Snapshot())
 	operation.mu.Unlock()

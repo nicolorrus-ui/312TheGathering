@@ -182,6 +182,7 @@ func main() {
 		if err := registerClubCardRoutes(mux, os.DirFS(*clubWebRoot), *clubOffline, artwork, filepath.Join(state, "cubes")); err != nil {
 			log.Fatalf("hexproof-server: club card catalog: %v", err)
 		}
+		newClubMTGTop8().register(mux)
 		if *forgeOverlay == "" || *forgeHeap < 256 || *forgeGamesPerJVM != 1 {
 			log.Fatal("hexproof-server: club mode requires a Forge overlay, a heap of at least 256 MiB and dedicated Forge processes")
 		}
