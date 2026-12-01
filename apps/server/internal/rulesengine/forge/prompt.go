@@ -176,6 +176,7 @@ type PromptView struct {
 	Cards                []PromptCard
 	ScryDestinations     []string
 	IncludesOtherZones   bool
+	GraveyardOrExile     bool
 	ReplacementOrder     bool
 	RevealChoice         bool
 	OrderItems           []PromptOrderItem
@@ -254,6 +255,7 @@ type promptInput struct {
 	Cards                   []promptCard                   `json:"cards"`
 	Zones                   []string                       `json:"zones"`
 	IncludesOtherZones      bool                           `json:"includesOtherZones"`
+	GraveyardOrExile        bool                           `json:"graveyardOrExileChoice"`
 	ReplacementOrder        bool                           `json:"replacementOrder"`
 	RevealChoice            bool                           `json:"revealChoice"`
 	Items                   []promptOrderItem              `json:"items"`
@@ -460,6 +462,7 @@ func NormalizePrompt(raw json.RawMessage) (PromptView, error) {
 	case "chooseCards":
 		view.RevealChoice = input.RevealChoice
 		view.IncludesOtherZones = input.IncludesOtherZones
+		view.GraveyardOrExile = input.GraveyardOrExile
 		view.UnorderedSelection = input.UnorderedSelection
 		view.Supported = true
 		view.Cancellable = input.Cancellable
@@ -503,6 +506,7 @@ func NormalizePrompt(raw json.RawMessage) (PromptView, error) {
 		view.Cards, view.ScryDestinations, err = normalizeScry(input)
 	case "chooseBoardTargets":
 		view.IncludesOtherZones = input.IncludesOtherZones
+		view.GraveyardOrExile = input.GraveyardOrExile
 		view.UnorderedSelection = input.UnorderedSelection
 		view.Supported = true
 		if view.Title == "" {
@@ -583,7 +587,10 @@ func NormalizePrompt(raw json.RawMessage) (PromptView, error) {
 	case "payManaCost":
 		view.Supported = true
 		view.PaymentID = normalizePaymentID(input.PaymentID)
-		if cost := boundedPromptText(input.ManaCost); cost != "" {
+		cost := boundedPromptText(input.ManaCost)
+		if input.CanConfirmFromPool && (cost == "0" || cost == "{0}") {
+			view.Title = "Payment ready"
+		} else if cost != "" {
 			// The live unpaid cost must remain visible even when the effect's
 			// description exceeds the client's collapsed detail area.
 			view.Title = "Pay Mana Cost: " + cost

@@ -172,8 +172,11 @@ right of the battlefield. **Auto Pay** appears in the usual **Pass priority**
 position when Forge can cover the cost. You can also click a mana source.
 If it offers a choice of outputs, select the symbol or combination above the
 source. Each usable type of floating mana has one button. Click a symbol to spend
-one mana of that type. **Undo** appears when Forge can reverse the most recent
-payment choice.
+one mana of that type. After the final mana is paid, use **Confirm payment**
+to finish casting or **Undo** to take back the last reversible payment choice.
+**Auto Pay** prepares the remaining payment for review. **Undo** clears that
+plan and keeps your earlier manual choices. **Cancel** cancels the cast when
+Forge allows it.
 
 With **Hold priority** off, Smart and Conservative modes default to **Pass
 when your spell or ability is on top**. This covers triggered abilities and
@@ -245,7 +248,11 @@ When an effect shows cards and asks you to choose, select the cards and press
 **Continue** with an empty selection. This also applies when Thought-Knot Seer
 reveals a hand containing only lands or an empty hand.
 For battlefield-only choices, click the highlighted permanents and use the priority
-controls to finish. Choices that also cover another card zone open a window.
+controls to finish. Choosing a card in a graveyard or in exile opens a card
+selection window, including when only one card qualifies. If an effect lets
+you choose from either the battlefield or one of those zones, the window
+shows the eligible cards together. A face-down exiled card appears as a card
+back unless you have permission to look at it.
 Use **Minimize** and **Expand** to inspect the board during a windowed choice.
 
 To name a card or choose a type, enter part of the name in the search field.

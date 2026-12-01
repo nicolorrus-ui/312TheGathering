@@ -47,7 +47,7 @@ export type Prompt = {
   revealChoice?: boolean;
   roomId: string; gameId: string; pending: boolean; promptId: number; kind: string; supported: boolean;
   legalNames?: string[]; searchKind?: "name" | "type";
-  actionSourceId?: string; unorderedSelection?: boolean; manaSourceId?: string; includesOtherZones?: boolean;
+  actionSourceId?: string; unorderedSelection?: boolean; manaSourceId?: string; includesOtherZones?: boolean; graveyardOrExileChoice?: boolean;
   title: string; detail: string; options: Option[]; contextText: string; contextCards: PromptCard[]; contextTargets?: Target[];
   targets: Target[]; choices: Choice[]; cards: PromptCard[]; cancellable: boolean;
   minSelections: number; maxSelections: number; minCardSelections: number; maxCardSelections: number;

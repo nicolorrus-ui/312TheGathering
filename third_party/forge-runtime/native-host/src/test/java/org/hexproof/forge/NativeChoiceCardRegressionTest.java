@@ -6,6 +6,7 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import forge.game.card.Card;
+import forge.game.card.CardCollection;
 import forge.game.card.CardFaceView;
 import forge.game.GameEntityView;
 import forge.game.player.DelayedReveal;
@@ -34,6 +35,11 @@ public final class NativeChoiceCardRegressionTest {
                 base.setTestSession(session);
                 checkChoices(session);
             }
+            try (NativeSession session = new NativeSession(NativeIsolationRegressionTest.setup("face-down-exile-choices", 42), base);
+                    var scope = session.context.enter()) {
+                base.setTestSession(session);
+                checkFaceDownExile(session);
+            }
             try (NativeSession session = new NativeSession(NativeIsolationRegressionTest.setup("catalog-and-delayed-choices", 43), base);
                     var scope = session.context.enter()) {
                 base.setTestSession(session);
@@ -41,6 +47,61 @@ public final class NativeChoiceCardRegressionTest {
             }
         }
         System.out.println("PASS native mixed choices, custom labels, insertion positions and ability ordering");
+    }
+
+    private static void checkFaceDownExile(NativeSession session) throws Exception {
+        var chooser = session.game.getRegisteredPlayers().getFirst();
+        var opponent = session.game.getRegisteredPlayers().getLast();
+        var secret = card(session.game, opponent, "Scornful Egotist", ZoneType.Exile);
+        var known = card(session.game, opponent, "Serra Angel", ZoneType.Exile);
+        secret.turnFaceDown(true);
+        secret.addMayLookFaceDownExile(opponent);
+        known.turnFaceDown(true);
+        known.addMayLookFaceDownExile(chooser);
+        var source = card(session.game, chooser, "Wasteland Strangler", ZoneType.Battlefield);
+        var ability = source.getTriggers().getFirst().getOverridingAbility();
+        var options = List.of(new CardCollection(secret), new CardCollection(known), new CardCollection(List.of(secret, known)));
+        var steps = new AtomicInteger();
+        drive(session, chooser, () -> {
+            for (var candidates : options) {
+                require(!NativeSnapshot.canSeeIdentity(secret, chooser) && NativeSnapshot.canSeeIdentity(known, chooser),
+                        "Wrong initial face-down exile permissions");
+                var selected = chooser.getController().chooseSingleCardForZoneChange(ZoneType.Graveyard,
+                        List.of(ZoneType.Exile), ability, candidates, null, "Choose a card", false, chooser);
+                require(selected == candidates.getFirst(), "Anonymous exile choice selected the wrong object");
+                require(!NativeSnapshot.canSeeIdentity(secret, chooser) && NativeSnapshot.canSeeIdentity(known, chooser),
+                        "Exile selection changed the rights to look at a card after the prompt");
+            }
+        }, input -> {
+            var candidates = options.get(steps.getAndIncrement());
+            require(input.get("type").getAsString().equals("chooseCards") && input.get("graveyardOrExileChoice").getAsBoolean(),
+                    "Graveyard/exile object choice did not request the picker");
+            require(!NativeSnapshot.canSeeIdentity(secret, chooser) && NativeSnapshot.canSeeIdentity(known, chooser),
+                    "Choosing an object granted or removed permission to look at its face");
+            require(!input.toString().contains("Scornful Egotist") && !session.snapshot(0).contains("Scornful Egotist")
+                    && !session.snapshot(-1).contains("Scornful Egotist") && !session.snapshot(-1).contains("Serra Angel"),
+                    "A private exile face escaped into the chooser's or spectator's projection");
+            var cards = input.getAsJsonArray("cards");
+            require(cards.size() == candidates.size(), "Wrong number of exile choices");
+            for (var item : cards) {
+                var option = item.getAsJsonObject();
+                var face = option.getAsJsonObject("identity");
+                if (option.get("id").getAsString().equals(NativeSession.cardId(secret))) {
+                    require(face.size() == 1 && face.get("name").getAsString().equals("Face-down card")
+                            && !option.has("typeLine") && !option.has("manaValue") && !option.has("colors"),
+                            "Hidden option included identifying artwork or characteristics");
+                } else require(option.get("id").getAsString().equals(NativeSession.cardId(known))
+                        && face.get("name").getAsString().equals("Serra Angel") && face.has("setCode") && face.has("cardNumber"),
+                        "A card the chooser can look at lost its native printing");
+            }
+            var answer = NativeSession.object("type", "chooseCardsDecision");
+            var selected = new JsonArray();
+            selected.add(NativeSession.cardId(candidates.getFirst()));
+            answer.add("chosenCardIds", selected);
+            return answer;
+        });
+        require(steps.get() == options.size(), "A face-down exile choice bypassed the dialog");
+        System.out.println("PASS face-down exile: selectable card backs, authorized printing, no temporary or lasting look grant");
     }
 
     private static void checkChoices(NativeSession session) throws Exception {

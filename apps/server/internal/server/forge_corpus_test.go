@@ -147,6 +147,7 @@ func corpusResponse(t *testing.T, view forge.PromptView, promptRaw, raw json.Raw
 	var envelope struct {
 		Output struct {
 			Type          string                      `json:"type"`
+			Auto          *bool                       `json:"auto"`
 			Value         bool                        `json:"value"`
 			Name          string                      `json:"name"`
 			ChosenNumber  int                         `json:"chosenNumber"`
@@ -166,6 +167,9 @@ func corpusResponse(t *testing.T, view forge.PromptView, promptRaw, raw json.Raw
 	switch output.Type {
 	case "pay":
 		answer.ResponseID = "$auto-pay"
+		if output.Auto != nil && !*output.Auto {
+			answer.ResponseID = "$pay"
+		}
 	case "revealCardsAcknowledged":
 		answer.ResponseID = "$ack"
 	case "decision":

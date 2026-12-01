@@ -324,6 +324,7 @@ type RulesPrompt struct {
 	Cards                []RulesPromptCard         `json:"cards"`
 	ScryDestinations     []string                  `json:"scryDestinations"`
 	IncludesOtherZones   bool                      `json:"includesOtherZones,omitempty"`
+	GraveyardOrExile     bool                      `json:"graveyardOrExileChoice,omitempty"`
 	ReplacementOrder     bool                      `json:"replacementOrder,omitempty"`
 	RevealChoice         bool                      `json:"revealChoice,omitempty"`
 	OrderItems           []RulesPromptOrderItem    `json:"orderItems"`

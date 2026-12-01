@@ -315,8 +315,8 @@ final class NativeGuiGame implements InvocationHandler {
                 if (!paymentId.isEmpty())
                     input.addProperty("paymentId", paymentId);
                 input.addProperty("manaCost", payment.getUnpaidManaCost());
-                input.addProperty("canConfirmFromPool", false);
-                input.addProperty("canAutoPay", okEnabled && payment.supportsAutomaticPayment());
+                input.addProperty("canConfirmFromPool", payment.awaitsPaymentConfirmation());
+                input.addProperty("canAutoPay", !payment.awaitsPaymentConfirmation() && okEnabled && payment.supportsAutomaticPayment());
                 input.addProperty("canCancel", cancelEnabled);
                 if (payment instanceof InputPayManaOfCostPayment cost && cost.canPayLifeForMana()) {
                     JsonObject action = object("id", "life:2");
@@ -365,7 +365,17 @@ final class NativeGuiGame implements InvocationHandler {
                     };
                 }
                 if (paying && type.equals("cancel") && cancelEnabled) return () -> button(false);
-                if (paying && type.equals("pay") && okEnabled) return () -> button(true);
+                if (paying && type.equals("pay")) {
+                    var payment = (InputPayMana) current;
+                    boolean auto = !raw.has("auto") || raw.get("auto").getAsBoolean();
+                    boolean offered = input.get(auto ? "canAutoPay" : "canConfirmFromPool").getAsBoolean();
+                    if (!offered || auto == payment.awaitsPaymentConfirmation())
+                        throw new IllegalArgumentException("Payment option is no longer available");
+                    return () -> {
+                        if (auto != payment.awaitsPaymentConfirmation()) button(true);
+                        else payment.showMessage();
+                    };
+                }
                 if (!paying && type.equals("pass")) return ((InputPassPriority) current)::passPriority;
                 throw new IllegalArgumentException("Unsupported action response");
             };
@@ -421,6 +431,7 @@ final class NativeGuiGame implements InvocationHandler {
             }
             if (current instanceof InputSelectTargets targets) {
                 if (targets.includesOtherZones()) input.addProperty("includesOtherZones", true);
+                if (targets.targetsGraveyardOrExile()) input.addProperty("graveyardOrExileChoice", true);
                 for (Player player : targets.getSelectablePlayers()) {
                     JsonObject candidate = object("kind", "player"); candidate.addProperty("id", session.playerId(player));
                     candidates.add(candidate); choices.put("player:" + session.playerId(player), () -> human.selectPlayer(player.getView(), null));

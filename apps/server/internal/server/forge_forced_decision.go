@@ -12,7 +12,7 @@ import (
 // Native code identifies a particular mandatory callback. Verify its complete,
 // projected response shape again before providing any current response IDs.
 func forcedRulesDecision(prompt protocol.RulesPrompt, view forge.PromptView, snapshot *forge.GameView) *protocol.RulesForcedResponse {
-	if !prompt.Supported || prompt.RevealChoice || prompt.SearchKind != "" || prompt.IncludesOtherZones || len(prompt.Options) != 0 {
+	if !prompt.Supported || prompt.RevealChoice || prompt.SearchKind != "" || prompt.IncludesOtherZones || prompt.GraveyardOrExile || len(prompt.Options) != 0 {
 		return nil
 	}
 	if prompt.Cancellable {

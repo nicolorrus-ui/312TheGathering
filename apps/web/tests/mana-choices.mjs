@@ -99,6 +99,32 @@ try {
     menu = await checkMenu(page, viewport, lastPosition);
     await answer(menu.getByRole("button", { name: "Cancel mana choice" }), { responseId: "$submit", choiceIds: [] });
 
+    const payment = (title, options) => prompt({ kind: "payManaCost", title, choices: [], manaSourceId: undefined,
+      paymentId: "sa:51", options });
+    const dock = page.getByRole("group", { name: "Priority controls" });
+    const auto = { responseId: "$auto-pay", kind: "pay", label: "Auto-pay" };
+    const confirm = { responseId: "$pay", kind: "pay", label: "Confirm payment" };
+    const undo = { responseId: "action:4", kind: "undoMana", label: "Undo" };
+    const cancel = { responseId: "$cancel", kind: "cancel", label: "Cancel" };
+    payment("Pay Mana Cost: {U}", [auto, cancel]);
+    await answer(dock.getByRole("button", { name: "Auto Pay" }), { responseId: "$auto-pay" });
+    payment("Pay Mana Cost: {U}", [undo, confirm, cancel]);
+    const ready = dock.getByRole("button", { name: "Confirm payment" });
+    await ready.waitFor();
+    assert.equal(await ready.getAttribute("aria-keyshortcuts"), "Space");
+    assert.equal(await dock.getByRole("button", { name: "Auto Pay" }).count(), 0);
+    assert.equal(await page.locator(".decision").count(), 0);
+    await answer(dock.getByRole("button", { name: "Undo", exact: true }), { responseId: undo.responseId });
+    const floating = { responseId: "action:0", kind: "spendFloatingMana", label: "U" };
+    payment("Pay Mana Cost: {U}", [floating, auto, cancel]);
+    await answer(dock.getByRole("button", { name: "Spend floating U mana" }), { responseId: floating.responseId });
+    payment("Payment ready", [undo, confirm, cancel]);
+    await ready.waitFor();
+    assert.equal(await dock.getByRole("button", { name: "Undo", exact: true }).count(), 1);
+    const [[paid]] = await Promise.all([once(events, "response", {signal:AbortSignal.timeout(6000)}),
+      page.keyboard.press("Space")]);
+    assert.deepEqual(paid, { gameId, promptId, responseId: "$pay" });
+
     // The native host projects each known outcome as an independent response.
     // Damage and activation costs remain accessible even when the button face is a glyph.
     const title = "Choose a mana ability";

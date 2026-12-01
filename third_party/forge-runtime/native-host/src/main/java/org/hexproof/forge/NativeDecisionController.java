@@ -226,24 +226,44 @@ final class NativeDecisionController extends PlayerControllerHuman implements Re
     // Keep the declared scope while the controller waits, including when only a permanent matches.
     private volatile boolean includesOtherZones;
     boolean includesOtherZones() { return includesOtherZones; }
+    private volatile boolean graveyardOrExileChoice;
+    boolean graveyardOrExileChoice() { return graveyardOrExileChoice; }
 
-    private <T> T withOrigin(List<ZoneType> origin, Supplier<T> select) {
-        return withChoiceScope(origin.stream().anyMatch(zone -> zone != ZoneType.Battlefield), select);
+    @Override protected boolean tempShowChoiceFace(Card card) {
+        // Face-down exile keeps explicit look permissions across the selection.
+        // addMayLookTemp would permanently grant an additional one in this zone.
+        return !card.isFaceDown() || !card.isInZone(ZoneType.Exile);
     }
 
-    private <T> T withChoiceScope(boolean otherZones, Supplier<T> select) {
+    @Override public boolean autoSelectSingleCard(Card card, List<ZoneType> zones) {
+        return !graveyardOrExileChoice && !card.isInZone(ZoneType.Graveyard) && !card.isInZone(ZoneType.Exile)
+                && !zones.contains(ZoneType.Graveyard) && !zones.contains(ZoneType.Exile);
+    }
+
+    private <T> T withOrigin(List<ZoneType> origin, Supplier<T> select) {
+        return withChoiceScope(origin.stream().anyMatch(zone -> zone != ZoneType.Battlefield),
+                origin.contains(ZoneType.Graveyard) || origin.contains(ZoneType.Exile), select);
+    }
+
+    private <T> T withChoiceScope(boolean otherZones, boolean graveyardOrExile, Supplier<T> select) {
         boolean previous = includesOtherZones;
-        includesOtherZones = otherZones;
-        try { return select.get(); } finally { includesOtherZones = previous; }
+        boolean previousDialog = graveyardOrExileChoice;
+        includesOtherZones = previous || otherZones;
+        graveyardOrExileChoice = previousDialog || graveyardOrExile;
+        try { return select.get(); } finally {
+            includesOtherZones = previous;
+            graveyardOrExileChoice = previousDialog;
+        }
     }
 
     private <T> T withChooseCardScope(SpellAbility ability, Supplier<T> select) {
         if (ability == null || ability.getApi() != ApiType.ChooseCard) return select.get();
-        if (ability.hasParam("IncludeSpellsOnStack")) return withChoiceScope(true, select);
         // DefinedCards replaces the search pool with specific game objects.
-        if (ability.hasParam("DefinedCards")) return select.get();
-        if (ability.hasParam("AllCards")) return withChoiceScope(true, select);
-        if (ability.hasParam("ChoiceZone")) return withOrigin(ZoneType.listValueOf(ability.getParam("ChoiceZone")), select);
+        if (ability.hasParam("DefinedCards")) return withChoiceScope(ability.hasParam("IncludeSpellsOnStack"), false, select);
+        if (ability.hasParam("AllCards")) return withChoiceScope(true, true, select);
+        if (ability.hasParam("ChoiceZone")) return withOrigin(ZoneType.listValueOf(ability.getParam("ChoiceZone")),
+                () -> withChoiceScope(ability.hasParam("IncludeSpellsOnStack"), false, select));
+        if (ability.hasParam("IncludeSpellsOnStack")) return withChoiceScope(true, false, select);
         return select.get();
     }
 
@@ -495,7 +515,7 @@ final class NativeDecisionController extends PlayerControllerHuman implements Re
             CardCollection valid, int min, int max, DelayedReveal reveal) {
         if (player == getPlayer()) return super.chooseCardsToDiscardFrom(player, ability, valid, min, max, reveal);
         return deciding(ability, () -> {
-            tempShowCards(valid);
+            tempShowChoiceCandidates(valid);
             if (reveal != null) tempShow(reveal.getCards());
             try {
                 var candidates = forge.game.GameEntityView.getMap(valid);

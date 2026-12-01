@@ -1,11 +1,11 @@
 {
   "repository": "https://github.com/Card-Forge/forge.git",
   "revision": "230914a40a9e1e767391c3be990a349015b35761",
-  "adapterRevision": 49,
+  "adapterRevision": 50,
   "mainClass": "org.hexproof.forge.NativeHost",
   "patch": {
     "file": "native-hooks.patch",
-    "sha256": "30e54048d122bc0acb8103cd5320c6a42b5ff99df9b2dcf48222c0f359832056"
+    "sha256": "234f3ff6df790a82199c884a3226435bb6bd22ae97f64cb43634e224e03d74df"
   },
-  "diagnosticSymbolsSha256": "2a2eb9ac697c4c13f4c65bb66a194de533f90fbd19d1f7e995a12bb9fa6ade55"
+  "diagnosticSymbolsSha256": "65161d7df742de9a539cee1a5c65d017e8c591484d267346ed962f37df069e7c"
 }

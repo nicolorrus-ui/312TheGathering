@@ -160,6 +160,37 @@ func TestManaTitleUsesLiveCostAlongsideLongEffectText(t *testing.T) {
 	}
 }
 
+func TestSpellPaymentReviewRetainsUndoAndRequiresExplicitConfirmation(t *testing.T) {
+	for _, cost := range []string{"0", "{0}", "{1}{G}"} {
+		raw := json.RawMessage(`{"promptId":19,"decidingPlayerId":"player-0","input":{
+			"type":"payManaCost","paymentId":"sa:88","manaCost":"` + cost + `",
+			"actions":[{"type":"undoMana","id":"retract-last","label":"Undo"}],
+			"canAutoPay":false,"canConfirmFromPool":true,"canCancel":true}}`)
+		view, err := NormalizePrompt(raw)
+		title := "Payment ready"
+		if cost == "{1}{G}" {
+			title = "Pay Mana Cost: {1}{G}"
+		}
+		if err != nil || view.Title != title || view.PaymentID != "sa:88" || len(view.Options) != 3 ||
+			view.Options[0].Kind != "undoMana" || view.Options[1].ResponseID != "$pay" || view.Options[2].ResponseID != "$cancel" {
+			t.Fatalf("invalid payment review: %+v, %v", view, err)
+		}
+		for id, expected := range map[string]string{
+			"action:0": `{"actionId":"retract-last","type":"act"}`,
+			"$pay":     `{"auto":false,"type":"pay"}`,
+			"$cancel":  `{"type":"cancel"}`,
+		} {
+			canonical, err := BuildPromptResponse(raw, 0, 19, PromptResponse{ResponseID: id})
+			if err != nil || !containsBytes(canonical, []byte(expected)) {
+				t.Fatalf("review answer %s = %s, %v", id, canonical, err)
+			}
+		}
+		if _, err := BuildPromptResponse(raw, 0, 19, PromptResponse{ResponseID: "$auto-pay"}); err == nil {
+			t.Fatal("stale Auto Pay confirmed the spell")
+		}
+	}
+}
+
 func TestUnknownPromptIsNonInteractive(t *testing.T) {
 	raw := json.RawMessage(`{"promptId":4,"decidingPlayerId":"player-0",
       "input":{"type":"futureDecision"}}`)
@@ -315,12 +346,12 @@ func TestChooseCardsCancellationPreservesNativePermission(t *testing.T) {
 
 func TestNormalizeAndBuildBoardTargets(t *testing.T) {
 	raw := json.RawMessage(`{"promptId":6,"decidingPlayerId":"player-0","input":{
-      "type":"chooseBoardTargets","includesOtherZones":true,"presentation":{"title":"Choose targets"},
+      "type":"chooseBoardTargets","includesOtherZones":true,"graveyardOrExileChoice":true,"presentation":{"title":"Choose targets"},
       "candidates":[{"kind":"player","id":"player-1"},{"kind":"card","id":"card-a"},
       {"kind":"spell","id":"stack-2"}],"minTargets":1,"maxTargets":2,
       "chosenTargets":0,"cancellable":true}}`)
 	view, err := NormalizePrompt(raw)
-	if err != nil || !view.Supported || !view.IncludesOtherZones || view.MinSelected != 1 || view.MaxSelected != 2 ||
+	if err != nil || !view.Supported || !view.IncludesOtherZones || !view.GraveyardOrExile || view.MinSelected != 1 || view.MaxSelected != 2 ||
 		!view.Cancellable || len(view.Targets) != 3 || view.Targets[1].ResponseID != "target:1" {
 		t.Fatalf("board-target prompt = %+v, %v", view, err)
 	}

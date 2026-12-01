@@ -69,12 +69,15 @@ async function selectDeck(player) {
 }
 
 async function nextDecision() {
-  return until(() => peers.find(({ game, prompt, handled }) =>
-    game && prompt?.pending && prompt.gameId === game.gameId && !handled.has(prompt.promptId)), "a fresh Forge decision", 60000);
+  return until(() => peers.find(({ game, prompt, handled, sent }) =>
+    game && prompt?.pending && prompt.gameId === game.gameId && !handled.has(prompt.promptId) &&
+    !sent.some(frame => frame.type === "rules.respond" && frame.payload.promptId === prompt.promptId)), "a fresh Forge decision", 60000);
 }
 
 async function answer(player, action) {
   const id = player.prompt.promptId;
+  if (process.env.CLUB_TEST_TRACE) console.log("Responding", player.name, player.game?.turn, player.game?.step, id,
+    player.prompt.kind, player.game?.stack.map(item => item.identity?.name));
   player.handled.add(id);
   await action();
   await until(() => player.sent.some(({ type, payload }) => type === "rules.respond" && payload.promptId === id),
@@ -151,6 +154,19 @@ function normalMain(player) {
 
 async function requireNextFor(player) {
   assert.equal((await nextDecision()).name, player.name, "these actions should retain priority");
+}
+
+async function expectPayment(player, castId, staged) {
+  await requireNextFor(player);
+  assert.equal(player.prompt.kind, "payManaCost");
+  assert.equal(player.game.pendingCast?.id, castId, "the same cast remains pending");
+  assert.equal(player.game.stack.length, 0, "the spell only reaches the rules stack after confirmation");
+  const dock = player.page.getByRole("group", { name: "Priority controls" });
+  await dock.getByRole("button", { name: staged ? "Confirm payment" : "Auto Pay", exact: true }).waitFor();
+  if (staged) {
+    assert.equal(await dock.getByRole("button", { name: "Undo", exact: true }).count(), 1);
+    assert.equal(await dock.getByRole("button", { name: "Auto Pay", exact: true }).count(), 0);
+  }
 }
 
 async function checkSpectator(viewer, host) {
@@ -271,7 +287,7 @@ try {
   await until(() => !zoneFor(viewer, "battlefield", seat).some(({ identity }) => identity?.name === "Forest"),
     "land rollback arrives in live view");
   const opponent = peers.find((peer) => peer !== actor);
-  const revealedLand = opponent.page.locator('.opponent-hand [aria-label="Forest"]');
+  const revealedLand = opponent.page.locator('.opponent-hand [data-card-id][aria-label="Forest"]');
   await revealedLand.waitFor();
   assert.equal(zoneFor(opponent, "hand", seat).filter((card) => card.visible).length, 1);
   await button(actor, "Undo land").waitFor({ state: "hidden" });
@@ -299,7 +315,10 @@ try {
   assert.equal(await actor.page.locator(".decision, .inspection").count(), 0, "payment keeps the board clear");
   assert.equal(await button(actor, "Auto Pay").count(), 1);
   assert.ok(forests(actor).every(({ tapped }) => !tapped), "dropping a spell waits for payment");
-  await answer(actor, () => dock.getByRole("button", { name: "Cancel", exact: true }).click());
+  const cancelledCast = actor.game.pendingCast.id;
+  await click(actor, "Auto Pay");
+  await expectPayment(actor, cancelledCast, true);
+  await click(actor, "Cancel");
   await requireNextFor(actor);
   assert.equal(actor.prompt.kind, "chooseAction");
   assert.equal(actor.game.stack.length, 0);
@@ -308,7 +327,7 @@ try {
   await hand(actor).locator(`[data-card-id="${pendingSource}"]`).waitFor();
   const remembered = opponent.page.locator(`.opponent-hand [data-card-id="${pendingSource}"][aria-label=Exploration]`);
   await remembered.waitFor();
-  assert.equal(await opponent.page.locator(".opponent-hand [aria-label=Exploration]").count(), 1);
+  assert.equal(await opponent.page.locator(".opponent-hand [data-card-id][aria-label=Exploration]").count(), 1);
   await playFromHand(actor, "Exploration");
   await requireNextFor(actor);
   await pendingStack.waitFor();
@@ -320,10 +339,19 @@ try {
     await thumbnail.evaluate((el) => el.dataset.testContinuity = "unpaid");
   }
   await answer(actor, () => paymentControl.click());
-  const responder = await nextDecision();
+  await expectPayment(actor, castId, true);
+  await click(actor, "Undo");
+  await expectPayment(actor, castId, false);
+  assert.ok(forests(actor).every(({ tapped }) => !tapped), "undoing the automatic plan restores its source");
+  await click(actor, "Auto Pay");
+  await expectPayment(actor, castId, true);
+  await click(actor, "Confirm payment");
+  const responder = await until(() => opponent.prompt?.pending && opponent.game.stack.some(item => item.castId === castId) && opponent,
+    "automatic own-stack pass reaches the other player's real priority");
   assert.notEqual(responder.name, actor.name, "the caster yields the first response unless holding priority");
   const real = responder.game.stack.find((spell) => spell.castId === castId);
   assert.equal(real?.identity.name, "Exploration");
+  assert.equal(responder.game.stack.filter(item => item.castId === castId).length, 1);
   for (const peer of [actor, opponent, viewer]) {
     const paid = peer.page.locator(`[data-stack-id="${real.id}"]`);
     await paid.waitFor({ state: "attached" });
@@ -334,6 +362,8 @@ try {
   }
   assert.equal(await actor.page.locator(".stack button").count(), 1);
   assert.equal(await pendingStack.count(), 0);
+  await hold.click();
+  await until(() => holdPreference() === true, "Hold priority acknowledged after the automatic cast");
   const nextTurn = actor.game.turn + 2;
   let sawStack = false;
   await progressUntil((player) => player === actor && normalMain(player) && player.game.turn >= nextTurn, "next main with Exploration",
@@ -377,19 +407,64 @@ try {
   assert.equal(mana(actor), 0);
   assert.ok(forests(actor).every(({ tapped }) => !tapped));
   await button(actor, "Undo mana").waitFor({ state: "hidden" });
-  await hold.click();
-  await until(() => holdPreference() === true, "Hold priority acknowledged");
-  await playFromHand(actor, "Exploration");
-  await requireNextFor(actor);
-  assert.equal(actor.prompt.kind, "payManaCost");
-  assert.equal(await actor.page.locator(".decision").count(), 0);
+  // Mana floated at priority must return to the pool when the player undoes or cancels the spell.
   await tapForest(actor);
   await requireNextFor(actor);
+  const floatedSource = forests(actor).find(land => land.tapped).id;
+  await playFromHand(actor, "Exploration");
+  await requireNextFor(actor);
+  const floatingCast = actor.game.pendingCast.id;
+  await click(actor, "Spend floating G mana");
+  await expectPayment(actor, floatingCast, true);
+  assert.equal(mana(actor), 0);
+  await click(actor, "Undo");
+  await expectPayment(actor, floatingCast, false);
+  assert.equal(mana(actor), 1);
+  await click(actor, "Spend floating G mana");
+  await expectPayment(actor, floatingCast, true);
+  await click(actor, "Cancel");
+  await requireNextFor(actor);
   assert.equal(actor.prompt.kind, "chooseAction");
+  assert.equal(actor.game.stack.length, 0);
+  assert.equal(mana(actor), 1, "cancel restores mana floated before casting");
+  assert.deepEqual(forests(actor).filter(card => card.tapped).map(card => card.id), [floatedSource]);
+
+  // Pick a fresh Forest during the cost, leaving the pre-existing green mana in the pool.
+  await playFromHand(actor, "Exploration");
+  await requireNextFor(actor);
+  const firstManualCast = actor.game.pendingCast.id;
+  assert.equal(await actor.page.locator(".decision").count(), 0);
+  await tapForest(actor);
+  await expectPayment(actor, firstManualCast, true);
+  await click(actor, "Undo");
+  await expectPayment(actor, firstManualCast, false);
+  assert.deepEqual(forests(actor).filter(card => card.tapped).map(card => card.id), [floatedSource]);
+  assert.equal(mana(actor), 1);
+  await tapForest(actor);
+  await expectPayment(actor, firstManualCast, true);
+  await click(actor, "Cancel");
+  await requireNextFor(actor);
+  assert.equal(actor.prompt.kind, "chooseAction");
+  assert.equal(actor.game.stack.length, 0);
+  assert.deepEqual(forests(actor).filter(card => card.tapped).map(card => card.id), [floatedSource]);
+  assert.equal(mana(actor), 1, "cancelling a manual tap preserves unrelated floating mana");
+
+  await playFromHand(actor, "Exploration");
+  await requireNextFor(actor);
+  const manualCast = actor.game.pendingCast.id;
+  await tapForest(actor);
+  await expectPayment(actor, manualCast, true);
+  const confirmation = actor.prompt.promptId;
+  await click(actor, "Confirm payment");
+  await requireNextFor(actor);
+  assert.equal(actor.prompt.kind, "chooseAction");
+  assert.equal(actor.game.stack.filter(item => item.castId === manualCast).length, 1);
+  assert.deepEqual(actor.sent.filter(f => f.type === "rules.respond" && f.payload.promptId === confirmation)
+    .map(f => f.payload.responseId), ["$pay"]);
   assert.ok(actor.game.stack.some(({ identity }) => identity.name === "Exploration"), "manual payment retains held priority");
   assert.ok(viewer.received.some(({ type }) => type === "rules.snapshot"));
   assert.deepEqual([host, guest, viewer].flatMap(({ errors }) => errors), []);
-  console.log("Verified battlefield mana payment, automatic and held priority, and consecutive Forge land and mana undo");
+  console.log("PASS one-mana cast: staged Auto Pay, floating and manual undo, cancellation, and exactly one confirmed stack entry");
   await button(viewer, "Leave live view").click();
   await viewer.page.getByRole("heading", { name: "Watch a live duel" }).waitFor();
   actor.page.once("dialog", (dialog) => dialog.accept());

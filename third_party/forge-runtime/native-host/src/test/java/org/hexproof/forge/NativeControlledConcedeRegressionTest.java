@@ -142,7 +142,10 @@ public final class NativeControlledConcedeRegressionTest {
             case "mulligan" -> {
                 output = NativeSession.object("type", "mulliganDecision"); output.addProperty("keep", true);
             }
-            case "payManaCost" -> output = NativeSession.object("type", "pay");
+            case "payManaCost" -> {
+                output = NativeSession.object("type", "pay");
+                output.addProperty("auto", !input.get("canConfirmFromPool").getAsBoolean());
+            }
             case "chooseBoardTargets" -> {
                 output = NativeSession.object("type", "boardTargets");
                 JsonObject chosen = NativeSession.object("kind", "player"); chosen.addProperty("id", session.playerId(target));

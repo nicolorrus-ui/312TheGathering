@@ -55,7 +55,7 @@ export function profileForOrder(prompt: Prompt, seat: number, ids: string[]): Tr
 
 function forcedSelection(prompt: Prompt, preferences: Preferences, seat: number, pendingCast?: PendingCast): Response | undefined {
   const proof = prompt.forcedResponse;
-  if (!proof || proof.responseId !== "$submit" || prompt.revealChoice || prompt.searchKind || prompt.legalNames || prompt.includesOtherZones ||
+  if (!proof || proof.responseId !== "$submit" || prompt.revealChoice || prompt.searchKind || prompt.legalNames || prompt.includesOtherZones || prompt.graveyardOrExileChoice ||
       prompt.replacementOrder || prompt.orderKind || prompt.orderItems.length || prompt.scryDestinations.length ||
       prompt.combatSources.length || prompt.damageTargets.length || prompt.manaSourceId) return;
   if (prompt.cancellable || prompt.forcedCastId) {
