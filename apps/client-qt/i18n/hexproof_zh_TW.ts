@@ -10042,6 +10042,10 @@ your way.</source>
             <source>Player hosted · server relay</source>
             <translation>玩家託管 · 伺服器中繼</translation>
         </message>
+        <message>
+            <source>Rewind to a decision</source>
+            <translation>倒回到先前的決定</translation>
+        </message>
     </context>
     <context>
         <name>RulesTargetSelectionPrompt</name>
@@ -17712,6 +17716,81 @@ Downloaded and custom images will be copied and verified before the setting chan
         <message>
             <source>Cancel</source>
             <translation>取消</translation>
+        </message>
+    </context>
+    <context>
+        <name>ForgeRewindDialog</name>
+        <message>
+            <source>Earlier decision</source>
+            <translation>先前的決定</translation>
+        </message>
+        <message>
+            <source>Decision %1 · Turn %2 · %3</source>
+            <translation>決定 %1 · 第 %2 回合 · %3</translation>
+        </message>
+        <message>
+            <source>Operation %1</source>
+            <translation>操作 %1</translation>
+        </message>
+        <message>
+            <source>Return to operation</source>
+            <translation>回到操作編號</translation>
+        </message>
+        <message>
+            <source>Waiting for the other player</source>
+            <translation>等待對手回應</translation>
+        </message>
+        <message>
+            <source>Opponent requests a rewind</source>
+            <translation>對手要求倒回</translation>
+        </message>
+        <message>
+            <source>Rewind to a decision</source>
+            <translation>倒回到先前的決定</translation>
+        </message>
+        <message>
+            <source>Both players must agree. Cards already seen remain known.</source>
+            <translation>倒回需要雙方同意。雙方仍然知道已經看過的牌。</translation>
+        </message>
+        <message>
+            <source>Decision restored.</source>
+            <translation>已回到所選決定。</translation>
+        </message>
+        <message>
+            <source>The game advanced and the request expired.</source>
+            <translation>對局已繼續，倒回要求已失效。</translation>
+        </message>
+        <message>
+            <source>Request cancelled.</source>
+            <translation>已取消要求。</translation>
+        </message>
+        <message>
+            <source>Request declined.</source>
+            <translation>對手已拒絕要求。</translation>
+        </message>
+        <message>
+            <source>Rewind failed. The original game continues.</source>
+            <translation>倒回失敗，對局將從原局面繼續。</translation>
+        </message>
+        <message>
+            <source>Request rewind</source>
+            <translation>要求倒回</translation>
+        </message>
+        <message>
+            <source>Accept rewind</source>
+            <translation>同意倒回</translation>
+        </message>
+        <message>
+            <source>Cancel request</source>
+            <translation>取消要求</translation>
+        </message>
+        <message>
+            <source>Decline</source>
+            <translation>拒絕</translation>
+        </message>
+        <message>
+            <source>Close</source>
+            <translation>關閉</translation>
         </message>
     </context>
 </TS>

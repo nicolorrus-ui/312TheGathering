@@ -10061,6 +10061,10 @@ do seu jeito.</translation>
             <source>Player hosted · server relay</source>
             <translation>Hospedado por jogador · retransmissão pelo servidor</translation>
         </message>
+        <message>
+            <source>Rewind to a decision</source>
+            <translation>Voltar a uma decisão</translation>
+        </message>
     </context>
     <context>
         <name>RulesTargetSelectionPrompt</name>
@@ -17732,6 +17736,81 @@ Imagens baixadas e personalizadas serão copiadas e verificadas antes de a confi
         <message>
             <source>Cancel</source>
             <translation>Cancelar</translation>
+        </message>
+    </context>
+    <context>
+        <name>ForgeRewindDialog</name>
+        <message>
+            <source>Earlier decision</source>
+            <translation>Decisão anterior</translation>
+        </message>
+        <message>
+            <source>Decision %1 · Turn %2 · %3</source>
+            <translation>Decisão %1 · Turno %2 · %3</translation>
+        </message>
+        <message>
+            <source>Operation %1</source>
+            <translation>Ação %1</translation>
+        </message>
+        <message>
+            <source>Return to operation</source>
+            <translation>Voltar à ação</translation>
+        </message>
+        <message>
+            <source>Waiting for the other player</source>
+            <translation>Aguardando o outro jogador</translation>
+        </message>
+        <message>
+            <source>Opponent requests a rewind</source>
+            <translation>O oponente solicita um retrocesso</translation>
+        </message>
+        <message>
+            <source>Rewind to a decision</source>
+            <translation>Voltar a uma decisão</translation>
+        </message>
+        <message>
+            <source>Both players must agree. Cards already seen remain known.</source>
+            <translation>Ambos os jogadores devem concordar. As cartas já vistas continuam conhecidas.</translation>
+        </message>
+        <message>
+            <source>Decision restored.</source>
+            <translation>A decisão foi restaurada.</translation>
+        </message>
+        <message>
+            <source>The game advanced and the request expired.</source>
+            <translation>O jogo avançou e a solicitação expirou.</translation>
+        </message>
+        <message>
+            <source>Request cancelled.</source>
+            <translation>Solicitação cancelada.</translation>
+        </message>
+        <message>
+            <source>Request declined.</source>
+            <translation>Solicitação recusada.</translation>
+        </message>
+        <message>
+            <source>Rewind failed. The original game continues.</source>
+            <translation>Falha ao retroceder. A partida original continua.</translation>
+        </message>
+        <message>
+            <source>Request rewind</source>
+            <translation>Solicitar retrocesso</translation>
+        </message>
+        <message>
+            <source>Accept rewind</source>
+            <translation>Aceitar retrocesso</translation>
+        </message>
+        <message>
+            <source>Cancel request</source>
+            <translation>Cancelar solicitação</translation>
+        </message>
+        <message>
+            <source>Decline</source>
+            <translation>Recusar</translation>
+        </message>
+        <message>
+            <source>Close</source>
+            <translation>Fechar</translation>
         </message>
     </context>
 </TS>

@@ -129,6 +129,16 @@ TestCase {
         verify(testRulesPrompt.applySnapshot(snapshot(1, "main1", 0, [], "spectator-next")))
         compare(responder.publications.length, 0)
     }
+    function test_restoredDecisionRequiresManualPass() {
+        const restored = snapshot(2, "upkeep", 0, [])
+        restored.rewindRequiresInput = true
+        verify(testRulesPrompt.applySnapshot(restored))
+        applyPrompt(42, true)
+        expectNoResponse()
+        verify(priority.passOnce())
+        compare(responder.responses[0].responseId, "$pass")
+    }
+
     function test_playerPublishesSavedPreferencesOnCreation() {
         preferences.forgeFullControl = true
         preferences.forgePhaseStops = ({"own:end":true, "other:draw":false})

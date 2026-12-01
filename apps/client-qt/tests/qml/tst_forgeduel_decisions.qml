@@ -13,6 +13,23 @@ ForgeDuelTestCase {
     id: testCase
     name: "ForgeDuelDecisions"
 
+    function test_gameMenuOpensRewindToAnEarlierOperation() {
+        const state = snapshot()
+        state.rewindPointId = "current"
+        state.rewindOperation = 7
+        verify(testRulesPrompt.applySnapshot(state))
+        openSettings()
+        const rewind = item("rulesRewindButton")
+        verify(rewind.visible)
+        mouseClick(rewind)
+        const dialog = item("forgeRewindDialog")
+        tryCompare(dialog, "opened", true)
+        compare(findChild(dialog.contentItem, "forgeRewindOperation").to, 6)
+        verify(table.priorityInputBlocked)
+        dialog.close()
+        closeSettings()
+    }
+
     function test_actionClockShowsAuthoritativeTimeAndOnlyRunningSeatTicks() {
         room.actionClockEnabled = true
         room.actionClockMs = [60000, 120000]

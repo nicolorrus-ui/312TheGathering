@@ -23,6 +23,9 @@ class RulesLaneSlotModel;
 class RulesSessionState final : public QObject
 {
     Q_OBJECT
+    Q_PROPERTY(bool rewindRequiresInput READ rewindRequiresInput NOTIFY snapshotChanged)
+    Q_PROPERTY(QVariantList rewindPoints READ rewindPoints NOTIFY rewindChanged)
+    Q_PROPERTY(QVariantMap rewindStatus READ rewindStatus NOTIFY rewindChanged)
     Q_PROPERTY(bool active READ active NOTIFY snapshotChanged)
     Q_PROPERTY(QString roomId READ roomId NOTIFY snapshotChanged)
     Q_PROPERTY(QString gameId READ gameId NOTIFY snapshotChanged)
@@ -347,10 +350,25 @@ class RulesSessionState final : public QObject
     {
         return m_battlefieldRelationships;
     }
+    bool rewindRequiresInput() const
+    {
+        return m_rewindRequiresInput;
+    }
+    QVariantList rewindPoints() const
+    {
+        return m_rewindPoints;
+    }
+    QVariantMap rewindStatus() const
+    {
+        return m_rewindStatus;
+    }
+    void applyRewindStatus(const QJsonObject &status);
+    void clearRewindHistory();
     bool applyPrompt(const QJsonObject &prompt);
     void clear();
 
   signals:
+    void rewindChanged();
     void aboutToApplySnapshot(bool snap);
     void snapshotChanged();
     void transitionsChanged();
@@ -360,6 +378,9 @@ class RulesSessionState final : public QObject
     void refreshCardPresentations();
     void beginLaneBatch();
     void endLaneBatch();
+    bool m_rewindRequiresInput = false;
+    QVariantList m_rewindPoints;
+    QVariantMap m_rewindStatus;
     QString m_roomId;
     QString m_gameId;
     quint64 m_snapshotRevision = 0;

@@ -185,7 +185,7 @@ Item {
     }
 
     function shouldPassAutomatically() {
-        return canPass && (!fullControl || yieldMode.length > 0) && !stopped && !holdNextPriority && heldPrompt !== promptKey
+        return canPass && session.rewindRequiresInput !== true && (!fullControl || yieldMode.length > 0) && !stopped && !holdNextPriority && heldPrompt !== promptKey
             && lastAutomaticPrompt !== promptKey
             && (yieldMode.length > 0 || quietPhase || ownStack || session.promptAutoPassEligible === true)
     }

@@ -181,6 +181,15 @@ Surface {
         }
 
         AppButton {
+            objectName: "rulesRewindButton"
+            Layout.fillWidth: true
+            compact: true
+            visible: root.tableController.matchUi.canRewind === true
+            text: qsTr("Rewind to a decision")
+            onClicked: root.tableController.matchUi.openRewind()
+        }
+
+        AppButton {
             objectName: "rulesRestartGameButton"
             Layout.fillWidth: true
             compact: true

@@ -199,6 +199,21 @@ void WsClient::completeLoad(qint64 loadId)
     send(kTypeClientLoadComplete, QJsonObject{{u"loadId"_s, loadId}});
 }
 
+void WsClient::rewindRulesDecision(const QString &action, const QString &id, int operation)
+{
+    if (!connected() || seatIndex() < 0 || roomId().isEmpty() ||
+        m_rulesSession->roomId() != roomId() || m_rulesSession->gameOver() || id.isEmpty())
+        return;
+    if (action != u"request"_s && action != u"accept"_s && action != u"decline"_s &&
+        action != u"cancel"_s)
+        return;
+    QJsonObject payload{{u"gameId"_s, m_rulesSession->gameId()}, {u"action"_s, action}};
+    payload.insert(action == u"request"_s ? u"pointId"_s : u"requestId"_s, id);
+    if (action == u"request"_s && operation > 0)
+        payload.insert(u"operation"_s, operation);
+    send(kTypeRulesRewind, payload);
+}
+
 void WsClient::publishRulesPriority(bool fullControl, bool hold, const QStringList &stops)
 {
     if (roomId().isEmpty())

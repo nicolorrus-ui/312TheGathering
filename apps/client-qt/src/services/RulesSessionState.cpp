@@ -1367,6 +1367,20 @@ bool RulesSessionState::applySnapshot(const QJsonObject &snapshot)
     m_activeSeat = snapshot.value(u"activeSeat"_s).toInt(-1);
     m_prioritySeat = snapshot.value(u"prioritySeat"_s).toInt(-1);
     m_gameOver = snapshot.value(u"gameOver"_s).toBool();
+    m_rewindRequiresInput = snapshot.value(u"rewindRequiresInput"_s).toBool();
+    const QString pointId = snapshot.value(u"rewindPointId"_s).toString();
+    if (pointId.isEmpty() || m_gameOver) {
+        clearRewindHistory();
+    } else if (m_rewindPoints.isEmpty() ||
+               m_rewindPoints.last().toMap().value(u"id"_s).toString() != pointId) {
+        m_rewindPoints.append(
+            QVariantMap{{u"id"_s, pointId},
+                        {u"turn"_s, m_turn},
+                        {u"step"_s, m_step},
+                        {u"seat"_s, m_prioritySeat},
+                        {u"operation"_s, snapshot.value(u"rewindOperation"_s).toInt()}});
+        emit rewindChanged();
+    }
     m_hasWinner = snapshot.contains(u"winnerSeat"_s) && !snapshot.value(u"winnerSeat"_s).isNull();
     m_winnerSeat = m_hasWinner ? snapshot.value(u"winnerSeat"_s).toInt(-1) : -1;
     m_battlefieldCardCount = battlefieldCards.size();
@@ -1564,8 +1578,50 @@ void RulesSessionState::refreshCardPresentations()
     apply(m_zoneCards);
 }
 
+void RulesSessionState::applyRewindStatus(const QJsonObject &status)
+{
+    if (!active() || m_gameOver || status.value(u"roomId"_s).toString() != m_roomId ||
+        status.value(u"gameId"_s).toString() != m_gameId)
+        return;
+    const QString state = status.value(u"status"_s).toString();
+    const QString requestId = status.value(u"requestId"_s).toString();
+    const QString pointId = status.value(u"pointId"_s).toString();
+    if (requestId.isEmpty() || pointId.isEmpty() || status.value(u"requesterSeat"_s).toInt(-1) < 0)
+        return;
+    if (state != u"pending"_s && state != u"restored"_s && state != u"failed"_s &&
+        state != u"cancelled"_s && state != u"declined"_s && state != u"expired"_s)
+        return;
+    if (state == u"restored"_s) {
+        // The next snapshot is the verified position. Forget the abandoned
+        // branch even if this device rejoined after the selected decision.
+        const int operation = status.value(u"operation"_s).toInt();
+        while (!m_rewindPoints.isEmpty()) {
+            const QVariantMap last = m_rewindPoints.last().toMap();
+            const int previousOperation = last.value(u"operation"_s).toInt();
+            if (last.value(u"id"_s).toString() == pointId ||
+                (operation > 0 && previousOperation > 0 && previousOperation < operation))
+                break;
+            m_rewindPoints.removeLast();
+        }
+        jumpNextSnapshot();
+    }
+    m_rewindStatus = status.toVariantMap();
+    emit rewindChanged();
+}
+
+void RulesSessionState::clearRewindHistory()
+{
+    if (m_rewindPoints.isEmpty() && m_rewindStatus.isEmpty())
+        return;
+    m_rewindPoints.clear();
+    m_rewindStatus.clear();
+    emit rewindChanged();
+}
+
 void RulesSessionState::clear()
 {
+    m_rewindRequiresInput = false;
+    clearRewindHistory();
     m_roomId.clear();
     m_gameId.clear();
     m_publicReviewCards.clear();

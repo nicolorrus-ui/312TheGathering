@@ -702,6 +702,9 @@ void WsClient::onDisconnected(quint64 transportGeneration)
         // room-ending failure still rolls back via clearRoomState().
         if (m_state != Reconnecting)
             m_reconnectController->beginReconnectWindow();
+        // Consent and branches may change while disconnected. The resumed
+        // snapshot supplies the current operation number even on a new device.
+        m_rulesSession->clearRewindHistory();
         m_rulesSession->jumpNextSnapshot();
         setState(Reconnecting);
         emit inRoomChanged();

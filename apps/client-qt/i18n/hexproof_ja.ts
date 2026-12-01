@@ -10042,6 +10042,10 @@ Magicをプレイ。</translation>
             <source>Player hosted · server relay</source>
             <translation>プレイヤーホスト · サーバーリレー</translation>
         </message>
+        <message>
+            <source>Rewind to a decision</source>
+            <translation>以前の選択まで巻き戻す</translation>
+        </message>
     </context>
     <context>
         <name>RulesTargetSelectionPrompt</name>
@@ -17712,6 +17716,81 @@ Downloaded and custom images will be copied and verified before the setting chan
         <message>
             <source>Cancel</source>
             <translation>キャンセル</translation>
+        </message>
+    </context>
+    <context>
+        <name>ForgeRewindDialog</name>
+        <message>
+            <source>Earlier decision</source>
+            <translation>以前の選択</translation>
+        </message>
+        <message>
+            <source>Decision %1 · Turn %2 · %3</source>
+            <translation>決定 %1 · ターン %2 · %3</translation>
+        </message>
+        <message>
+            <source>Operation %1</source>
+            <translation>操作 %1</translation>
+        </message>
+        <message>
+            <source>Return to operation</source>
+            <translation>戻る操作番号</translation>
+        </message>
+        <message>
+            <source>Waiting for the other player</source>
+            <translation>対戦相手の返答を待っています</translation>
+        </message>
+        <message>
+            <source>Opponent requests a rewind</source>
+            <translation>対戦相手が巻き戻しを希望しています</translation>
+        </message>
+        <message>
+            <source>Rewind to a decision</source>
+            <translation>以前の選択まで巻き戻す</translation>
+        </message>
+        <message>
+            <source>Both players must agree. Cards already seen remain known.</source>
+            <translation>巻き戻しには両者の同意が必要です。すでに見たカードの情報は消えません。</translation>
+        </message>
+        <message>
+            <source>Decision restored.</source>
+            <translation>選択した局面に戻りました。</translation>
+        </message>
+        <message>
+            <source>The game advanced and the request expired.</source>
+            <translation>ゲームが進行したため、要求は失効しました。</translation>
+        </message>
+        <message>
+            <source>Request cancelled.</source>
+            <translation>要求を取り消しました。</translation>
+        </message>
+        <message>
+            <source>Request declined.</source>
+            <translation>要求は拒否されました。</translation>
+        </message>
+        <message>
+            <source>Rewind failed. The original game continues.</source>
+            <translation>巻き戻しに失敗しました。元の局面から続行します。</translation>
+        </message>
+        <message>
+            <source>Request rewind</source>
+            <translation>巻き戻しを要求</translation>
+        </message>
+        <message>
+            <source>Accept rewind</source>
+            <translation>巻き戻しに同意</translation>
+        </message>
+        <message>
+            <source>Cancel request</source>
+            <translation>要求を取り消す</translation>
+        </message>
+        <message>
+            <source>Decline</source>
+            <translation>拒否</translation>
+        </message>
+        <message>
+            <source>Close</source>
+            <translation>閉じる</translation>
         </message>
     </context>
 </TS>

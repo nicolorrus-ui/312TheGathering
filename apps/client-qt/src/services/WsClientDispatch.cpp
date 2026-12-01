@@ -175,6 +175,9 @@ void WsClient::dispatch(const Envelope &env, const QVariantMap &gameSnapshot)
         emit gameRestarted();
     else if (env.type == kTypeRulesSnapshot)
         handleRulesSnapshot(env.payload);
+    else if (env.type == kTypeRulesRewindStatus &&
+             env.payload.value(u"roomId"_s).toString() == roomId())
+        m_rulesSession->applyRewindStatus(env.payload);
     else if (env.type == kTypeRulesPrompt)
         handleRulesPrompt(env.payload);
     else if (env.type == kTypeForgeReplayGrant)

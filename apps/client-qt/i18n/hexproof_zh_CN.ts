@@ -10043,6 +10043,10 @@ your way.</source>
         <source>Player hosted · server relay</source>
         <translation>玩家托管 · 服务器中转</translation>
     </message>
+    <message>
+        <source>Rewind to a decision</source>
+        <translation>倒回到先前的决定</translation>
+    </message>
 </context>
 <context>
     <name>RulesTargetSelectionPrompt</name>
@@ -17715,4 +17719,79 @@ Downloaded and custom images will be copied and verified before the setting chan
             <translation>取消</translation>
         </message>
     </context>
+<context>
+    <name>ForgeRewindDialog</name>
+    <message>
+        <source>Earlier decision</source>
+        <translation>先前的决定</translation>
+    </message>
+    <message>
+        <source>Decision %1 · Turn %2 · %3</source>
+        <translation>决定 %1 · 第 %2 回合 · %3</translation>
+    </message>
+    <message>
+        <source>Operation %1</source>
+        <translation>操作 %1</translation>
+    </message>
+    <message>
+        <source>Return to operation</source>
+        <translation>回到操作编号</translation>
+    </message>
+    <message>
+        <source>Waiting for the other player</source>
+        <translation>等待对手回应</translation>
+    </message>
+    <message>
+        <source>Opponent requests a rewind</source>
+        <translation>对手请求倒回</translation>
+    </message>
+    <message>
+        <source>Rewind to a decision</source>
+        <translation>倒回到先前的决定</translation>
+    </message>
+    <message>
+        <source>Both players must agree. Cards already seen remain known.</source>
+        <translation>倒回需要双方同意。双方仍然知道已经看过的牌。</translation>
+    </message>
+    <message>
+        <source>Decision restored.</source>
+        <translation>已回到所选决定。</translation>
+    </message>
+    <message>
+        <source>The game advanced and the request expired.</source>
+        <translation>对局已继续，倒回请求已失效。</translation>
+    </message>
+    <message>
+        <source>Request cancelled.</source>
+        <translation>已取消请求。</translation>
+    </message>
+    <message>
+        <source>Request declined.</source>
+        <translation>对手已拒绝请求。</translation>
+    </message>
+    <message>
+        <source>Rewind failed. The original game continues.</source>
+        <translation>倒回失败，对局将从原局面继续。</translation>
+    </message>
+    <message>
+        <source>Request rewind</source>
+        <translation>请求倒回</translation>
+    </message>
+    <message>
+        <source>Accept rewind</source>
+        <translation>同意倒回</translation>
+    </message>
+    <message>
+        <source>Cancel request</source>
+        <translation>取消请求</translation>
+    </message>
+    <message>
+        <source>Decline</source>
+        <translation>拒绝</translation>
+    </message>
+    <message>
+        <source>Close</source>
+        <translation>关闭</translation>
+    </message>
+</context>
 </TS>

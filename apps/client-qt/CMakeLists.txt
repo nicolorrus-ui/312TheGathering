@@ -469,6 +469,7 @@ set(HEXPROOF_APPLICATION_QML_FILES
         qml/components/CommanderDamagePopup.qml
         qml/components/ConfirmDialog.qml
         qml/components/CreateDeckDialog.qml
+        qml/components/ForgeRewindDialog.qml
         qml/components/ForgeHostingDialog.qml
         qml/components/ForgeCrashReportPanel.qml
         qml/components/ForgeCrashReportNotice.qml

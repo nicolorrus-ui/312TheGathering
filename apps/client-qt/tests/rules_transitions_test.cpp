@@ -210,6 +210,7 @@ class RulesTransitionsTest final : public QObject
     void ambiguousNamesStaySeparate() const;
     void gameChangeAndSeekJumpDoNotAnimate() const;
     void reconnectJumpsOnce() const;
+    void rewindTrimsOnlyAbandonedDecisions() const;
     void hiddenOpponentDrawHasNoName() const;
     void projectionsNameOnlyWhatTheViewerSees_data() const;
     void projectionsNameOnlyWhatTheViewerSees() const;
@@ -218,6 +219,40 @@ class RulesTransitionsTest final : public QObject
     void promptOptionsUpdateInPlace() const;
     void mulliganOffersOnlyTypedAbilitiesAndClearsThemAfterRedraw() const;
 };
+
+void RulesTransitionsTest::rewindTrimsOnlyAbandonedDecisions() const
+{
+    RulesSessionState session;
+    auto apply = [&](int operation) {
+        QJsonObject state = snapshot({}, {});
+        state.insert(u"rewindPointId"_s, QString::number(operation));
+        state.insert(u"rewindOperation"_s, operation);
+        QVERIFY(session.applySnapshot(state));
+    };
+    apply(1);
+    apply(2);
+    apply(5);
+    apply(5);
+    QCOMPARE(session.rewindPoints().size(), 3);
+    QJsonObject vote{{u"roomId"_s, u"ROOM01"_s}, {u"gameId"_s, u"other"_s},
+                     {u"pointId"_s, u"3"_s},     {u"requestId"_s, u"request"_s},
+                     {u"requesterSeat"_s, 0},    {u"status"_s, u"pending"_s},
+                     {u"operation"_s, 3}};
+    session.applyRewindStatus(vote);
+    QVERIFY(session.rewindStatus().isEmpty());
+    vote.insert(u"gameId"_s, session.gameId());
+    session.applyRewindStatus(vote);
+    QCOMPARE(session.rewindStatus().value(u"status"_s).toString(), u"pending"_s);
+    vote.insert(u"status"_s, u"restored"_s);
+    session.applyRewindStatus(vote);
+    QCOMPARE(session.rewindPoints().size(), 2);
+    apply(3);
+    QVERIFY(session.transitionSnap());
+    QCOMPARE(session.rewindPoints().last().toMap().value(u"operation"_s).toInt(), 3);
+    session.clear();
+    QVERIFY(session.rewindPoints().isEmpty());
+    QVERIFY(session.rewindStatus().isEmpty());
+}
 
 void RulesTransitionsTest::laneSlotsPileLandsAndKeepCreaturesSeparate() const
 {

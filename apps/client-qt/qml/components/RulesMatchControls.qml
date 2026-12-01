@@ -19,9 +19,16 @@ Item {
                                       && !tableController.rulesSession.gameOver
                                       && !matchFinished
                                       && !gameSession.sideboarding
+    readonly property var rewindPoints: tableController.rulesSession.rewindPoints || []
+    readonly property bool canRewind: tableController.replayMode !== true && tableController.roomConnected
+        && tableController.localSeat >= 0 && !tableController.rulesSession.gameOver
+        && !gameSession.sideboarding && (rewindPoints.length > 1
+            || (rewindPoints.length === 1 && rewindPoints[0].operation > 1))
+    function openRewind() { rewindDialog.open() }
+    ForgeRewindDialog { id: rewindDialog; tableController: root.tableController }
     property string shownResultKey: ""
     readonly property bool modalOpen: restartConfirmation.opened || leaveConfirmation.opened
-        || resultPopup.opened
+        || resultPopup.opened || rewindDialog.opened
 
     function playerName(seat) {
         if (tableController.replayMode === true)

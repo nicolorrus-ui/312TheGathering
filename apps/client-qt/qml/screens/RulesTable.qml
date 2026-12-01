@@ -35,7 +35,7 @@ Page {
     property string acknowledgedAiNotice: ""
     readonly property bool silentAiDeckAdvisory: {
         void noticeRevision
-        if (!rulesSession.promptPending || !rulesSession.promptSupported
+        if (rulesSession.rewindRequiresInput === true || !rulesSession.promptPending || !rulesSession.promptSupported
             || rulesSession.promptKind !== "acknowledge" || rulesSession.promptTitle !== "AI deck advisory")
             return false
         const options = rulesSession.promptOptionItems()

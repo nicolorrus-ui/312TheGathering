@@ -497,6 +497,8 @@ class WsClient : public QObject
     Q_INVOKABLE void setReady(bool ready);
     Q_INVOKABLE void completeLoad(qint64 loadId);
     Q_INVOKABLE void respondRulesPrompt(qint64 promptId, const QString &responseId);
+    Q_INVOKABLE void rewindRulesDecision(const QString &action, const QString &id,
+                                         int operation = 0);
     Q_INVOKABLE void publishRulesPriority(bool fullControl, bool hold, const QStringList &stops);
     Q_INVOKABLE void respondRulesPromptWithCards(qint64 promptId, const QString &responseId,
                                                  const QVariantList &cardIds);

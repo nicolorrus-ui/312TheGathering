@@ -48,12 +48,16 @@ TestCase {
         property bool active: true
         property bool gameOver: false
         property string gameId: "FORGE1-1"
+        property var rewindPoints: []
+        property var rewindStatus: ({})
     }
 
     QtObject {
         id: fakeWs
         property bool inRoom: true
         property int reports: 0
+        property var rewindSent: []
+        function rewindRulesDecision(action, id, operation) { rewindSent = [action, id, operation] }
         function reportTournamentResult(pairing, a, b, drawn) { ++reports }
         function correctTournamentResult(pairing, a, b, drawn) { ++reports }
         function returnToRoom() {}
@@ -110,6 +114,9 @@ TestCase {
         game.gameNumber = 1
         game.sideboarding = false
         rules.gameOver = false
+        rules.rewindPoints = []
+        rules.rewindStatus = ({})
+        fakeWs.rewindSent = []
         fakeWs.inRoom = true
         fakeWs.reports = 0
         tournament.calls = 0
@@ -121,6 +128,42 @@ TestCase {
         controls = createTemporaryObject(controlsComponent, testWindow.contentItem)
         verify(controls !== null)
         wait(0)
+    }
+
+    function test_rewindAfterReconnectAndBilateralConsent() {
+        rules.rewindPoints = [{id: "current", turn: 3, step: "main1", operation: 12}]
+        verify(controls.canRewind)
+        controls.openRewind()
+        const dialog = findChild(controls, "forgeRewindDialog")
+        tryCompare(dialog, "opened", true)
+        const number = findChild(dialog.contentItem, "forgeRewindOperation")
+        compare(number.to, 11)
+        number.value = 4
+        mouseClick(findChild(dialog.contentItem, "forgeRequestRewind"))
+        compare(fakeWs.rewindSent, ["request", "current", 4])
+        rules.rewindStatus = {status: "pending", requesterSeat: 0, requestId: "vote",
+                              pointId: "old", operation: 4}
+        const cancel = findChild(dialog.contentItem, "forgeDeclineRewind")
+        tryCompare(cancel, "enabled", true)
+        tryCompare(cancel, "visible", true)
+        waitForRendering(cancel)
+        mouseClick(cancel)
+        compare(fakeWs.rewindSent, ["cancel", "vote", 0])
+        rules.rewindStatus = {status: "cancelled", requesterSeat: 0, requestId: "vote",
+                              pointId: "old", operation: 4}
+        dialog.close()
+        tryCompare(dialog, "opened", false)
+        rules.rewindStatus = {status: "pending", requesterSeat: 1, requestId: "next",
+                              pointId: "old", operation: 4}
+        tryCompare(dialog, "opened", true)
+        const accept = findChild(dialog.contentItem, "forgeAcceptRewind")
+        tryCompare(accept, "visible", true)
+        waitForRendering(accept)
+        mouseClick(accept)
+        compare(fakeWs.rewindSent, ["accept", "next", 0])
+        fakeWs.inRoom = false
+        tryCompare(dialog, "opened", false)
+        verify(!controls.canRewind)
     }
 
     function completeMatch(score, drawn) {
