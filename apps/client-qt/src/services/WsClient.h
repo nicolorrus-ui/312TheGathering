@@ -131,7 +131,8 @@ class WsClient : public QObject
     Q_ENUM(ConnectionState)
 
     explicit WsClient(QObject *parent = nullptr);
-    explicit WsClient(const QString &modelProfileFile, QObject *parent = nullptr);
+    explicit WsClient(const QString &modelProfileFile, QObject *parent = nullptr,
+                      const QString &replayDirectory = {});
     ~WsClient() override;
 
     bool rulesResponsePending() const

@@ -41,7 +41,7 @@ WsClient::WsClient(QObject *parent)
 {
 }
 
-WsClient::WsClient(const QString &modelProfileFile, QObject *parent)
+WsClient::WsClient(const QString &modelProfileFile, QObject *parent, const QString &replayDirectory)
     : QObject(parent)
 {
     m_ws.setMaxAllowedIncomingFrameSize(network_limits::kMaximumIncomingWebSocketBytes);
@@ -112,7 +112,7 @@ WsClient::WsClient(const QString &modelProfileFile, QObject *parent)
         settings.remove(u"network/customServerUrl"_s);
     }
     m_protocolSession = new ProtocolSession(this);
-    m_replays = new ForgeReplayService(this);
+    m_replays = new ForgeReplayService(this, replayDirectory);
     m_crashReports = new ForgeCrashReportService(this);
     m_account = new AccountSessionState(this);
     connect(m_account, &AccountSessionState::commandRequested, this,

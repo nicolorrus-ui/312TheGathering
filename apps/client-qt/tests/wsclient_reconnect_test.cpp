@@ -177,14 +177,6 @@ void TestWsClient::staleHubPromptsDoNotReplacePeerDecisions() const
 
 void TestWsClient::replayRetryIgnoresRepliesFromTimedOutDownload() const
 {
-    const QByteArray previousDataHome = qgetenv("XDG_DATA_HOME");
-    qputenv("XDG_DATA_HOME", m_settingsDir.path().toUtf8());
-    const auto restoreDataHome = qScopeGuard([&] {
-        if (previousDataHome.isNull())
-            qunsetenv("XDG_DATA_HOME");
-        else
-            qputenv("XDG_DATA_HOME", previousDataHome);
-    });
     QWebSocketServer server(u"Replay retry correlation"_s, QWebSocketServer::NonSecureMode);
     QVERIFY(server.listen(QHostAddress::LocalHost, 0));
     QWebSocket *peer = nullptr;
@@ -198,7 +190,7 @@ void TestWsClient::replayRetryIgnoresRepliesFromTimedOutDownload() const
                 requests.append(request);
         });
     });
-    WsClient client;
+    WsClient client(QString{}, nullptr, m_settingsDir.filePath(u"retry-replays"_s));
     client.connectTo(u"ws://127.0.0.1:%1"_s.arg(server.serverPort()), u"Alice"_s);
     QTRY_VERIFY(peer);
     Envelope welcome;

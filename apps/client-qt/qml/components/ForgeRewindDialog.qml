@@ -76,6 +76,7 @@ Popup {
     contentItem: ColumnLayout {
         spacing: Theme.size(10)
         Text {
+            textFormat: Text.PlainText
             Layout.fillWidth: true
             text: root.pending ? (root.own ? qsTr("Waiting for the other player") : qsTr("Opponent requests a rewind"))
                                : qsTr("Rewind to a decision")
@@ -84,6 +85,7 @@ Popup {
             wrapMode: Text.WordWrap
         }
         Text {
+            textFormat: Text.PlainText
             Layout.fillWidth: true
             visible: root.pending
             text: {
@@ -110,6 +112,7 @@ Popup {
         RowLayout {
             visible: !root.pending && root.numbered
             Text {
+                textFormat: Text.PlainText
                 text: qsTr("Return to operation")
                 color: Theme.text
             }
@@ -126,12 +129,14 @@ Popup {
             }
         }
         Text {
+            textFormat: Text.PlainText
             Layout.fillWidth: true
             text: qsTr("Both players must agree. Cards already seen remain known.")
             color: Theme.textSecondary
             wrapMode: Text.WordWrap
         }
         Text {
+            textFormat: Text.PlainText
             Layout.fillWidth: true
             visible: text.length > 0
             text: {
