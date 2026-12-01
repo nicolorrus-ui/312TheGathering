@@ -109,8 +109,8 @@ function PlayerChip({ player, zone, zones, own, active, target, selected, select
 
 type Props = { game: Snapshot; seat: number; prompt?: Prompt; locked: boolean; metadata?: GameMetadata;
   rejectedAutomation?: boolean; answer: (prompt: Prompt, response: Response, automatic?: boolean) => void | boolean; back: () => void; tournamentTable?: boolean;
-  online: boolean; sendPriority: (preference: RulesPriority) => void; spectating?: boolean };
-export function Board({ game, seat, prompt, locked, rejectedAutomation = false, metadata, answer, back, tournamentTable, online, sendPriority, spectating = false }: Props) {
+  online: boolean; sendPriority: (preference: RulesPriority) => void; spectating?: boolean; playback?: boolean };
+export function Board({ game, seat, prompt, locked, rejectedAutomation = false, metadata, answer, back, tournamentTable, online, sendPriority, spectating = false, playback = false }: Props) {
   const [reviewId, setReviewId] = useState<string>();
   const showHover = useCardHover();
   const [openedZone, setOpenedZone] = useState<{ zone: string; ownerSeat: number }>();
@@ -444,7 +444,7 @@ export function Board({ game, seat, prompt, locked, rejectedAutomation = false, 
         <span className="waiting" role="status" data-decision={Boolean(decision && !locked)}>{
           game.gameOver ? (game.winnerSeat === undefined ? "Draw" : game.winnerSeat === seat && !spectating ? "You won"
             : `${(game.winnerSeat === seat ? owner : opponent).name} won`)
-            : !online ? "Reconnecting…" : spectating ? "Watching live" : priorityControl.status ? priorityControl.status : locked ? "Syncing…"
+            : playback ? "Replay" : !online ? "Reconnecting…" : spectating ? "Watching live" : priorityControl.status ? priorityControl.status : locked ? "Syncing…"
             : attackPrompt ? (attacks.choosing ? `Choose a defender for ${attacks.choosing.label}` : "Declare attackers")
             : priority ? "Your priority" : decision ? "Your decision" : "Waiting for opponent"
         }</span>

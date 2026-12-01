@@ -1,0 +1,13 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+.replay-library h1, .replay-controls p { margin: .2rem 0; }
+.replay-library ul { padding: 0; list-style: none; }
+.replay-library li, .replay-row { display: flex; align-items: center; flex-wrap: wrap; gap: .5rem; }
+.replay-library li { justify-content: space-between; padding-block: .5rem; }
+.replay-controls { background: var(--surface); padding: .5rem .8rem; }
+.replay-controls details { margin-top: .35rem; }
+.replay-controls .replay-row { margin-block: .25rem; }
+.replay-controls input[type=range] { flex: 1 1 8rem; width: auto; }
+.replay-events { max-height: 22dvh; display: grid; overflow-y: auto; }
+.replay-events button { text-align: left; }
+.replay-events [aria-current=step] { font-weight: bold; text-decoration: underline; }
+.replay-view .duel { height: max(65dvh, 31rem); }
