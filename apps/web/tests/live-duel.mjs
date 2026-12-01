@@ -105,7 +105,7 @@ async function checkCapacityGate() {
   await join(guest, room, "correct room password");
   await Promise.all([selectDeck(host), selectDeck(guest)]);
   for (const peer of [host, guest]) {
-    await peer.page.getByText("Forge is occupied by another match.", { exact: true }).waitFor();
+    await peer.page.getByText("All Forge match slots are in use.", { exact: true }).waitFor();
     assert.ok(await peer.page.getByRole("button", { name: "Ready", exact: true }).isDisabled());
     assert.equal(await peer.page.locator(".room-code strong").innerText(), room);
     assert.equal(await peer.page.locator(".selected-deck").innerText(), "Browser fixture selected");

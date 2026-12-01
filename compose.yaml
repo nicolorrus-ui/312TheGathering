@@ -8,6 +8,7 @@ services:
       dockerfile: Dockerfile.txt
     environment:
       CLUB_LOCAL_CATALOG: "1"
+      CLUB_MAX_GAMES: "${CLUB_MAX_GAMES:-10}"
     ports:
       - "127.0.0.1:57320:10000"
     volumes:

@@ -171,7 +171,7 @@ function RoomPanel({ session, decks }: { session: Session; decks: Deck[] }) {
     <button className="primary" type="button" disabled={!online || !ownSeat?.deckSelected || waitingForForge || Boolean(session.pendingReady)}
       onClick={() => session.setReady(!ownSeat?.ready)}>{session.pendingReady ? "Submitting…" : ownSeat?.ready ? "Cancel ready" : "Ready"}</button>
     {online && ownSeat?.deckSelected && waitingForForge && !session.pendingReady &&
-      <p role="status">{forgeAvailability === "busy" ? "Forge is occupied by another match." : "Preparing Forge before Ready is available."}</p>}
+      <p role="status">{forgeAvailability === "busy" ? "All Forge match slots are in use." : "Preparing Forge before Ready is available."}</p>}
     {session.pendingReady && !ownSeat?.ready && room.seats.every((seat, index) =>
       seat.occupied && (index === session.seat || seat.ready)) &&
       <p role="status">Setting up the match…</p>}

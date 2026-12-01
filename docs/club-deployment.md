@@ -74,10 +74,9 @@ The server writes `state/club-debug.log`. Set `CLUB_STATE_DIR` to move the
 server data, `CLUB_PORT` to change the port, or `CLUB_NO_BROWSER=1` to launch
 from a terminal without opening a browser.
 
-Both portable launchers allow one active Forge match at a time. Waiting rooms
-and spectators can share the same server. A best-of-three match keeps its slot
-while players sideboard. If a start reports `capacity`, wait for the active match
-to finish and Forge to become ready, then ready up again in the same room.
+Both portable launchers default to 10 concurrent Forge matches. Set
+`CLUB_MAX_GAMES` before launch to change the limit. If a start reports
+`capacity`, wait for a slot to open, then press **Ready** again in the same room.
 
 ## Deck builder
 
@@ -373,12 +372,15 @@ page. Configure the public hostname and certificates before giving out links.
   `/healthz` and `/readyz` through the reverse proxy. Safe server diagnostics
   report startup or runtime failures. The JVM command inherits the Java runtime
   from `JAVA_HOME` or PATH.
-- Keep the initial cap at one active duel. Waiting rooms do not take up a game
-  slot. One JVM launches per active game, and a BO3 holds its slot through
-  sideboarding. **Leave room** ends the match and frees its slot after the
-  JVM exits. Players in a waiting room can then press **Ready** again with
-  their existing decks. The default maximum heap is 1536 MiB. JVM resident
-  memory can exceed the heap cap. Measure Go and Java using
+- Club defaults to 10 concurrent Forge matches. For Docker Compose, set
+  `CLUB_MAX_GAMES` in the shell or the project's `.env` file before running
+  `docker compose up -d --build` to change the limit. Waiting rooms and
+  spectators do not use additional slots. Each active match uses one JVM,
+  and a BO3 keeps its slot through sideboarding. **Leave room** ends the
+  match and frees its slot after the JVM exits. The default maximum Java
+  heap per JVM is 512 MiB in Docker and 1536 MiB with the standalone Linux
+  or portable launchers. JVM resident memory can exceed the heap cap. Measure
+  Go and Java using
   `ps -C hexproof-server,java -o pid,rss,etime,comm`.
 - Build the next release as a separate directory. Schedule a maintenance
   window after matches finish, switch the `current` link, restart the unit,
@@ -396,8 +398,8 @@ page. Configure the public hostname and certificates before giving out links.
   loopback, and run `CHROMIUM=/path/to/chromium npm --prefix apps/web run test:live`
   from the source root. The test creates disposable rooms and completes a real
   Forge duel. It also checks that an invalid Modern deck is rejected.
-  With a one-game cap, add `CLUB_TEST_CAPACITY=1` to test rejection and retry
-  from a second room.
+  To test rejection and retry from a second room, start the server with
+  `CLUB_MAX_GAMES=1` and run the test with `CLUB_TEST_CAPACITY=1`.
   Run `npm --prefix apps/web run test:club` to check practice, reconnect
   after closing a tab, drag-and-drop, and a three-match Conquest series.
   Run the same command with `CLUB_TEST_SWISS=1` for an eight-player Swiss

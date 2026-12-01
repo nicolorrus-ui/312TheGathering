@@ -59,14 +59,33 @@ func TestForgeGameLimit(t *testing.T) {
 			t.Errorf("rejected Forge process limit %q: %d, %v", value, limit, err)
 		}
 	}
-	t.Setenv("HEXPROOF_FORGE_MAX_GAMES", "2")
-	if value := forgeMaxGamesDefault(); value != "2" {
-		t.Fatalf("Forge capacity environment default = %q", value)
-	}
 	t.Setenv("HEXPROOF_FORGE_MAX_GAMES", "")
-	if _, err := parseForgeGameLimit(forgeMaxGamesDefault()); err == nil {
+	t.Setenv("CLUB_MAX_GAMES", "")
+	if _, err := forgeGameLimit(nil, false); err == nil {
 		t.Fatal("explicit empty capacity environment silently used a default")
 	}
+	if err := os.Unsetenv("HEXPROOF_FORGE_MAX_GAMES"); err != nil {
+		t.Fatal(err)
+	}
+	check := func(override *string, club bool, want int) {
+		t.Helper()
+		if got, err := forgeGameLimit(override, club); err != nil || got != want {
+			t.Fatalf("Forge limit in Club mode %t = %d, %v; want %d", club, got, err, want)
+		}
+	}
+	check(nil, true, 10)
+	check(nil, false, 1)
+	t.Setenv("HEXPROOF_FORGE_MAX_GAMES", "2")
+	check(nil, true, 2)
+	t.Setenv("CLUB_MAX_GAMES", "4")
+	check(nil, true, 4)
+	check(nil, false, 2)
+	t.Setenv("CLUB_MAX_GAMES", "invalid")
+	if _, err := forgeGameLimit(nil, true); err == nil {
+		t.Fatal("accepted an invalid Club limit")
+	}
+	explicit := "3"
+	check(&explicit, true, 3)
 }
 
 func TestPeerSTUNEnvironmentDefaults(t *testing.T) {

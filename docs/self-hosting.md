@@ -55,7 +55,7 @@ The server command defaults are suitable for a small home hub:
 | `-forge-harness` | `$HEXPROOF_FORGE_HARNESS` or empty | Path to `forge-harness.jar`; empty disables Forge rules rooms |
 | `-forge-home` | `$HEXPROOF_FORGE_HOME` or empty | Matching Forge runtime home containing card scripts |
 | `-forge-java` | `$HEXPROOF_FORGE_JAVA` or `java` | Java command used to launch the Forge runtime |
-| `-max-forge-games` | `$HEXPROOF_FORGE_MAX_GAMES` or `1` | Maximum concurrent Forge slots, including startup, process cleanup, BO3 sideboarding, and restarts; positive integer required |
+| `-max-forge-games` | `$CLUB_MAX_GAMES` in Club mode, then `$HEXPROOF_FORGE_MAX_GAMES`, then `10` in Club mode or `1` for a general hub | Maximum concurrent Forge slots, including startup, process cleanup, BO3 sideboarding, and restarts; positive integer required |
 | `-peer-stun-servers` | `$HEXPROOF_PEER_STUN_SERVERS` or configured managed discovery endpoints | At most two comma-separated UDP `stun:host[:port]` URLs for optional player direct connections; empty disables STUN discovery |
 
 Run `hexproof-server -help` for the installed binary's exact options.
@@ -80,8 +80,8 @@ drop-in; keep the harness and home paths on one matching extracted runtime.
 Forge uses a dedicated JVM per game by default; `-forge-games-per-jvm` can
 explicitly select supported shared workers. Player-hosted games remain dedicated.
 See the [rules-engine contract](rules-engine.md#engine-process-contract)
-for lifecycle and isolation requirements. The default capacity of one protects
-small hubs from several simultaneous cold starts exhausting their memory.
+for lifecycle and isolation requirements. The general hub defaults to one slot
+to limit memory use during cold starts. Club mode defaults to ten slots.
 Full capacity rejects only a new match with `server_limit`; manual games and
 waiting rooms remain available. BO3 sideboarding holds the same match's slot
 without keeping its finished JVM alive. Increase `HEXPROOF_FORGE_MAX_GAMES`
