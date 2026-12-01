@@ -347,6 +347,7 @@ Item {
         }
         preferredTokens: root.tableController.deckLibraryModel
                          ? root.tableController.deckLibraryModel.activeMatchTokens : []
+        allowCustomTokens: true
         allowEmblemRecipient: true
         defaultRecipientSeat: root.tableController.roomSession.seatIndex
         players: (root.tableController.battlefieldSeats || [])

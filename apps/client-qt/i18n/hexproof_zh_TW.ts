@@ -1174,6 +1174,10 @@
             <source>Apply</source>
             <translation>套用</translation>
         </message>
+        <message>
+            <source>Custom counter</source>
+            <translation>自訂指示物</translation>
+        </message>
     </context>
     <context>
         <name>CardFacePicker</name>
@@ -4918,6 +4922,14 @@
             <location line="+1" />
             <source>Next turn</source>
             <translation>下一回合</translation>
+        </message>
+        <message>
+            <source>Previous operation</source>
+            <translation>上一步操作</translation>
+        </message>
+        <message>
+            <source>Next operation</source>
+            <translation>下一步操作</translation>
         </message>
     </context>
     <context>
@@ -13512,6 +13524,22 @@ Downloaded and custom images will be copied and verified before the setting chan
             <location line="+23" />
             <source>No tokens or emblems found</source>
             <translation>找不到衍生物或徽記</translation>
+        </message>
+        <message>
+            <source>Custom token</source>
+            <translation>自訂衍生物</translation>
+        </message>
+        <message>
+            <source>Token name</source>
+            <translation>衍生物名稱</translation>
+        </message>
+        <message>
+            <source>Characteristics</source>
+            <translation>特徵</translation>
+        </message>
+        <message>
+            <source>Install the catalog to choose a printed token or emblem.</source>
+            <translation>安裝目錄後即可選擇已發行的衍生物或徽記。</translation>
         </message>
     </context>
     <context>

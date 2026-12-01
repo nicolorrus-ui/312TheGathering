@@ -1175,6 +1175,10 @@
         <source>Apply</source>
         <translation>应用</translation>
     </message>
+    <message>
+        <source>Custom counter</source>
+        <translation>自定义指示物</translation>
+    </message>
 </context>
 <context>
     <name>CardFacePicker</name>
@@ -4919,6 +4923,14 @@
         <location line="+1"/>
         <source>Next turn</source>
         <translation>下一回合</translation>
+    </message>
+    <message>
+        <source>Previous operation</source>
+        <translation>上一步操作</translation>
+    </message>
+    <message>
+        <source>Next operation</source>
+        <translation>下一步操作</translation>
     </message>
 </context>
 <context>
@@ -13513,6 +13525,22 @@ Downloaded and custom images will be copied and verified before the setting chan
         <location line="+131"/>
         <source>Only this Limited environment</source>
         <translation>仅显示当前限制赛环境</translation>
+    </message>
+    <message>
+        <source>Custom token</source>
+        <translation>自定义衍生物</translation>
+    </message>
+    <message>
+        <source>Token name</source>
+        <translation>衍生物名称</translation>
+    </message>
+    <message>
+        <source>Characteristics</source>
+        <translation>特征</translation>
+    </message>
+    <message>
+        <source>Install the catalog to choose a printed token or emblem.</source>
+        <translation>安装目录后即可选择已发行的衍生物或徽记。</translation>
     </message>
 </context>
 <context>

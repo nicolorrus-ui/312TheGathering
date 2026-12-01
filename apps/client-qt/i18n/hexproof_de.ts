@@ -1174,6 +1174,10 @@
             <source>Apply</source>
             <translation>Anwenden</translation>
         </message>
+        <message>
+            <source>Custom counter</source>
+            <translation>Eigene Marke</translation>
+        </message>
     </context>
     <context>
         <name>CardFacePicker</name>
@@ -4924,6 +4928,14 @@
             <location line="+1" />
             <source>Next turn</source>
             <translation>Nächster Spielzug</translation>
+        </message>
+        <message>
+            <source>Previous operation</source>
+            <translation>Vorherige Aktion</translation>
+        </message>
+        <message>
+            <source>Next operation</source>
+            <translation>Nächste Aktion</translation>
         </message>
     </context>
     <context>
@@ -13531,6 +13543,22 @@ Heruntergeladene und eigene Bilder werden kopiert und geprüft, bevor die Einste
             <location line="+23" />
             <source>No tokens or emblems found</source>
             <translation>Keine Spielsteine oder Embleme gefunden</translation>
+        </message>
+        <message>
+            <source>Custom token</source>
+            <translation>Eigener Spielstein</translation>
+        </message>
+        <message>
+            <source>Token name</source>
+            <translation>Name des Spielsteins</translation>
+        </message>
+        <message>
+            <source>Characteristics</source>
+            <translation>Eigenschaften</translation>
+        </message>
+        <message>
+            <source>Install the catalog to choose a printed token or emblem.</source>
+            <translation>Installiere den Katalog, um einen gedruckten Spielstein oder ein Emblem auszuwählen.</translation>
         </message>
     </context>
     <context>

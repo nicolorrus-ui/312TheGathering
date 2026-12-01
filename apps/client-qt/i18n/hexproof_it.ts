@@ -1174,6 +1174,10 @@
             <source>Apply</source>
             <translation>Applica</translation>
         </message>
+        <message>
+            <source>Custom counter</source>
+            <translation>Segnalino personalizzato</translation>
+        </message>
     </context>
     <context>
         <name>CardFacePicker</name>
@@ -4924,6 +4928,14 @@
             <location line="+1" />
             <source>Next turn</source>
             <translation>Turno successivo</translation>
+        </message>
+        <message>
+            <source>Previous operation</source>
+            <translation>Azione precedente</translation>
+        </message>
+        <message>
+            <source>Next operation</source>
+            <translation>Azione successiva</translation>
         </message>
     </context>
     <context>
@@ -13531,6 +13543,22 @@ Le immagini scaricate e personalizzate verranno copiate e verificate prima che l
             <location line="+23" />
             <source>No tokens or emblems found</source>
             <translation>Nessuna pedina o emblema trovato</translation>
+        </message>
+        <message>
+            <source>Custom token</source>
+            <translation>Pedina personalizzata</translation>
+        </message>
+        <message>
+            <source>Token name</source>
+            <translation>Nome della pedina</translation>
+        </message>
+        <message>
+            <source>Characteristics</source>
+            <translation>Caratteristiche</translation>
+        </message>
+        <message>
+            <source>Install the catalog to choose a printed token or emblem.</source>
+            <translation>Installa il catalogo per scegliere una pedina o un emblema stampato.</translation>
         </message>
     </context>
     <context>

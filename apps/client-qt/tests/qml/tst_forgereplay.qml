@@ -63,6 +63,20 @@ TestCase {
     }
     function init() { testReplays.speed = 1 }
     function cleanup() { player.sourceComponent = null; testReplays.pause(); wait(0) }
+    function test_operationButtonsSkipIntermediateEvents() {
+        openReplay(firstReplay)
+        const next = findChild(player.item, "forgeReplayNextOperation")
+        const previous = findChild(player.item, "forgeReplayPreviousOperation")
+        verify(next.visible && previous.visible)
+        mouseClick(next)
+        compare(testReplays.position, 2)
+        mouseClick(previous)
+        compare(testReplays.position, 0)
+        wait(0)
+        player.sourceComponent = null
+        openReplay(secondReplay)
+        verify(!findChild(player.item, "forgeReplayNextOperation").visible)
+    }
     function test_speedReflectsSharedServiceAfterReopening_data() {
         return [{tag:"same recording", replayId:firstReplay}, {tag:"another recording", replayId:secondReplay}]
     }

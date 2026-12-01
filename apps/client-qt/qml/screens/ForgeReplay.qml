@@ -196,11 +196,11 @@ Page {
             Layout.alignment: Qt.AlignHCenter
             Layout.bottomMargin: Theme.size(10)
             AppButton { text: qsTr("Previous turn"); onClicked: root.service.nextTurn(-1) }
-            AppButton { text: qsTr("Previous operation"); visible: root.hasOperations; onClicked: root.service.nextOperation(-1) }
+            AppButton { objectName: "forgeReplayPreviousOperation"; text: qsTr("Previous operation"); visible: root.hasOperations; onClicked: root.service.nextOperation(-1) }
             AppButton { objectName: "forgeReplayPrevious"; text: qsTr("Previous"); onClicked: root.service.step(-1) }
             AppButton { objectName: "forgeReplayPlay"; text: root.service.playing ? qsTr("Pause") : qsTr("Play"); onClicked: root.service.togglePlaying() }
             AppButton { objectName: "forgeReplayNext"; text: qsTr("Next"); onClicked: root.service.step(1) }
-            AppButton { text: qsTr("Next operation"); visible: root.hasOperations; onClicked: root.service.nextOperation(1) }
+            AppButton { objectName: "forgeReplayNextOperation"; text: qsTr("Next operation"); visible: root.hasOperations; onClicked: root.service.nextOperation(1) }
             AppButton { objectName: "forgeReplayNextTurn"; text: qsTr("Next turn"); onClicked: root.service.nextTurn(1) }
             AppComboBox {
                 objectName: "forgeReplaySpeed"

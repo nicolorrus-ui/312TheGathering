@@ -591,10 +591,11 @@ class QmlTestSetup : public QObject
                                               QJsonObject{{u"seat"_s, 1}, {u"life"_s, 20}}}},
                     {u"zones"_s, QJsonArray{}},
                     {u"stack"_s, QJsonArray{}}};
-                frames.append(QJsonObject{{u"sequence"_s, sequence},
-                                          {u"gameNumber"_s, 1},
-                                          {u"kind"_s, u"CardTapped"_s},
-                                          {u"snapshot"_s, snapshot}});
+                frames.append(QJsonObject{
+                    {u"sequence"_s, sequence},
+                    {u"gameNumber"_s, 1},
+                    {u"kind"_s, digit == u'a' && sequence != 2 ? u"Operation"_s : u"CardTapped"_s},
+                    {u"snapshot"_s, snapshot}});
             }
             replays->acceptPage(server, {{u"replayId"_s, id},
                                          {u"schemaVersion"_s, 1},

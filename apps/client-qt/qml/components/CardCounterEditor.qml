@@ -20,6 +20,7 @@ AppPopup {
         mode = "newAbility"
         cardName = name
         abilityCounters = []
+        counterPreset.currentIndex = 0
         labelField.clear()
         valueField.text = "1"
         open()
@@ -93,8 +94,18 @@ AppPopup {
                        : qsTr("Set counters"))
         }
 
+        AppComboBox {
+            id: counterPreset
+            objectName: "manualCounterTemplate"
+            Layout.fillWidth: true
+            visible: root.mode === "newAbility"
+            model: [qsTr("Custom counter"), "+1/+1", "-1/-1", "Loyalty", "Charge", "Stun"]
+            onActivated: function(index) { labelField.text = index > 0 ? currentText : "" }
+        }
+
         AppTextField {
             id: labelField
+            objectName: "manualCounterLabel"
             Layout.fillWidth: true
             visible: root.mode === "newAbility"
             maximumLength: 24

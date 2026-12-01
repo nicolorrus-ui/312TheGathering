@@ -1174,6 +1174,10 @@
             <source>Apply</source>
             <translation>適用</translation>
         </message>
+        <message>
+            <source>Custom counter</source>
+            <translation>カスタム・カウンター</translation>
+        </message>
     </context>
     <context>
         <name>CardFacePicker</name>
@@ -4918,6 +4922,14 @@
             <location line="+1" />
             <source>Next turn</source>
             <translation>次のターン</translation>
+        </message>
+        <message>
+            <source>Previous operation</source>
+            <translation>前の操作</translation>
+        </message>
+        <message>
+            <source>Next operation</source>
+            <translation>次の操作</translation>
         </message>
     </context>
     <context>
@@ -13512,6 +13524,22 @@ Downloaded and custom images will be copied and verified before the setting chan
             <location line="+23" />
             <source>No tokens or emblems found</source>
             <translation>トークンや紋章が見つかりません</translation>
+        </message>
+        <message>
+            <source>Custom token</source>
+            <translation>カスタム・トークン</translation>
+        </message>
+        <message>
+            <source>Token name</source>
+            <translation>トークン名</translation>
+        </message>
+        <message>
+            <source>Characteristics</source>
+            <translation>特性</translation>
+        </message>
+        <message>
+            <source>Install the catalog to choose a printed token or emblem.</source>
+            <translation>印刷版のトークンや紋章を選ぶにはカタログをインストールしてください。</translation>
         </message>
     </context>
     <context>

@@ -1174,6 +1174,10 @@
             <source>Apply</source>
             <translation>Aplicar</translation>
         </message>
+        <message>
+            <source>Custom counter</source>
+            <translation>Contador personalizado</translation>
+        </message>
     </context>
     <context>
         <name>CardFacePicker</name>
@@ -4924,6 +4928,14 @@
             <location line="+1" />
             <source>Next turn</source>
             <translation>Turno siguiente</translation>
+        </message>
+        <message>
+            <source>Previous operation</source>
+            <translation>Acción anterior</translation>
+        </message>
+        <message>
+            <source>Next operation</source>
+            <translation>Acción siguiente</translation>
         </message>
     </context>
     <context>
@@ -13531,6 +13543,22 @@ Las imágenes descargadas y personalizadas se copiarán y verificarán antes de 
             <location line="+23" />
             <source>No tokens or emblems found</source>
             <translation>No se encontraron fichas ni emblemas</translation>
+        </message>
+        <message>
+            <source>Custom token</source>
+            <translation>Ficha personalizada</translation>
+        </message>
+        <message>
+            <source>Token name</source>
+            <translation>Nombre de la ficha</translation>
+        </message>
+        <message>
+            <source>Characteristics</source>
+            <translation>Características</translation>
+        </message>
+        <message>
+            <source>Install the catalog to choose a printed token or emblem.</source>
+            <translation>Instala el catálogo para elegir una ficha o un emblema impreso.</translation>
         </message>
     </context>
     <context>

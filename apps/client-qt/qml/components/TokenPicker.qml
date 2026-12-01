@@ -20,6 +20,7 @@ AppPopup {
     property bool existingTokensDisabled: false
     property alias detailsPopup: detailsPopup
     property string kindFilter: "all"
+    property bool allowCustomTokens: false
     property bool allowEmblemRecipient: false
     property var players: []
     property int defaultRecipientSeat: -1
@@ -42,6 +43,9 @@ AppPopup {
 
     onOpened: {
         searchField.text = ""
+        tokenName.clear()
+        tokenDescription.clear()
+        templatePicker.currentIndex = 0
         kindFilter = "all"
         environmentOnly = environmentSetCodes.length > 0
         recipientSeat = defaultRecipientSeat
@@ -75,6 +79,46 @@ AppPopup {
             onCloseRequested: root.close()
         }
 
+        RowLayout {
+            visible: root.allowCustomTokens
+            Layout.fillWidth: true
+            AppComboBox {
+                id: templatePicker
+                objectName: "manualTokenTemplate"
+                model: [qsTr("Custom token"), "Soldier", "Goblin", "Zombie", "Treasure", "Clue", "Food"]
+                onActivated: function(index) {
+                    tokenName.text = index === 0 ? "" : currentText
+                    tokenDescription.text = ["", "1/1 white Token Creature — Soldier",
+                        "1/1 red Token Creature — Goblin", "2/2 black Token Creature — Zombie",
+                        "Token Artifact — Treasure", "Token Artifact — Clue", "Token Artifact — Food"][index]
+                }
+            }
+            AppTextField {
+                id: tokenName
+                objectName: "manualTokenName"
+                Layout.fillWidth: true
+                maximumLength: 256
+                placeholderText: qsTr("Token name")
+            }
+            AppTextField {
+                id: tokenDescription
+                objectName: "manualTokenDescription"
+                Layout.fillWidth: true
+                maximumLength: 256
+                placeholderText: qsTr("Characteristics")
+            }
+            AppButton {
+                objectName: "createManualToken"
+                text: qsTr("Create")
+                enabled: tokenName.text.trim().length > 0
+                onClicked: {
+                    root.tokenSelected({name: tokenName.text.trim(), typeLine: tokenDescription.text.trim(),
+                        setCode: "", collectorNumber: "", token: true})
+                    root.close()
+                }
+            }
+        }
+
         ColumnLayout {
             Layout.fillWidth: true
             Layout.fillHeight: true
@@ -86,7 +130,8 @@ AppPopup {
             Text {
                 textFormat: Text.PlainText
                 Layout.alignment: Qt.AlignHCenter
-                text: qsTr("Install the token catalog to create tokens and emblems.")
+                text: root.allowCustomTokens ? qsTr("Install the catalog to choose a printed token or emblem.")
+                                            : qsTr("Install the token catalog to create tokens and emblems.")
                 Layout.fillWidth: true
                 horizontalAlignment: Text.AlignHCenter
                 wrapMode: Text.WordWrap
