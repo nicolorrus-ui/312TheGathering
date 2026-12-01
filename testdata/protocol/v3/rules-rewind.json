@@ -1,0 +1,8 @@
+{
+  "type": "rules.rewind",
+  "payload": {
+    "gameId": "ABCDEF-1",
+    "action": "request",
+    "pointId": "point-3"
+  }
+}

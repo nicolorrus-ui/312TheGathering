@@ -1,0 +1,11 @@
+{
+  "type": "rules.rewind_status",
+  "payload": {
+    "roomId": "ABCDEF",
+    "gameId": "ABCDEF-1",
+    "requestId": "request-1",
+    "pointId": "point-3",
+    "status": "pending",
+    "requesterSeat": 0
+  }
+}

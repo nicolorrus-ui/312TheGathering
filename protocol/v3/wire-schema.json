@@ -376,6 +376,14 @@
       "value": "rules.responded"
     },
     {
+      "name": "TypeRulesRewind",
+      "value": "rules.rewind"
+    },
+    {
+      "name": "TypeRulesRewindStatus",
+      "value": "rules.rewind_status"
+    },
+    {
       "name": "TypeRulesPriority",
       "value": "rules.priority"
     },

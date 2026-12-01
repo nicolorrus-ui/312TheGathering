@@ -148,6 +148,8 @@ const (
 	TypeRulesPrompt                    = "rules.prompt"
 	TypeRulesRespond                   = "rules.respond"
 	TypeRulesResponded                 = "rules.responded"
+	TypeRulesRewind                    = "rules.rewind"
+	TypeRulesRewindStatus              = "rules.rewind_status"
 	TypeRulesPriority                  = "rules.priority"
 	TypeGameDraw                       = "game.draw"
 	TypeGameDrawn                      = "game.drawn"

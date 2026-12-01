@@ -103,6 +103,7 @@ WebSocket. The decision fixture includes only the model seat's private hand.
 | `rules-prompt-attack-defenders.json` | S -> C | Opaque attack destinations join visible planeswalkers and authenticated player seats for direct table selection |
 | `rules-prompt-payment.json` | S -> C | Deciding player's mana prompt carries an optional `paymentId` so later steps of the same payment can be recognized |
 | `rules-prompt-graveyard-target.json` | S -> C | A single legal graveyard target is offered to the deciding player in the card selection window |
+| `rules-rewind.json` / `rules-rewind-status.json` | both | Players propose and confirm returning to an earlier Forge decision in this game |
 | `rules-priority.json` | C -> S | Seat publishes smart-pass preferences: full control, hold, and phase stops |
 | `rules-prompt-card-name.json` / `rules-respond-card-name.json` | both | Free-text public card naming, validated by Forge against the effect's complete legal candidate set without deriving candidates from private zones |
 | `game-draw.json` / `game-drawn.json` | both | Bounded multi-card draw request and identity-free acknowledgement |

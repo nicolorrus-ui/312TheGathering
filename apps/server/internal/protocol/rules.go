@@ -405,7 +405,25 @@ type RulesViewerNotice struct {
 
 // RulesGameSnapshot is a viewer-specific normalized projection. Raw Forge
 // payloads never cross the public protocol boundary.
+// RulesRewind identifies a decision point on the current game branch.
+type RulesRewind struct {
+	GameID    string `json:"gameId"`
+	Action    string `json:"action"`
+	PointID   string `json:"pointId,omitempty"`
+	RequestID string `json:"requestId,omitempty"`
+}
+
+type RulesRewindStatus struct {
+	RoomID        string `json:"roomId"`
+	GameID        string `json:"gameId"`
+	RequestID     string `json:"requestId"`
+	PointID       string `json:"pointId"`
+	Status        string `json:"status"`
+	RequesterSeat int    `json:"requesterSeat"`
+}
+
 type RulesGameSnapshot struct {
+	RewindPointID string              `json:"rewindPointId,omitempty"`
 	Phase         string              `json:"phase,omitempty"`
 	StepID        int64               `json:"stepId,omitempty"`
 	PhaseID       int64               `json:"phaseId,omitempty"`

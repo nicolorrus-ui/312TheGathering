@@ -6,6 +6,7 @@
       "name": "RulesGameSnapshot",
       "goType": "RulesGameSnapshot",
       "fields": [
+        {"name": "rewindPointId", "type": "string", "required": false},
         {"name": "rawStep", "type": "string", "required": false},
         {"name": "phase", "type": "string", "required": false},
         {"name": "stepId", "type": "integer", "required": false, "goType": "int64"},
