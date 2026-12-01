@@ -65,10 +65,11 @@ try {
   assert.deepEqual(await ids("resources"), ["stone", "land"]);
   await piece("aura").getByText("Bob", { exact: true }).waitFor();
   assert.equal(await piece("aura").getAttribute("data-attached-to"), "host");
-  const bounds = await home.locator(".field-row").evaluateAll(items => items.map(e => {
-    const r = e.getBoundingClientRect(); return [r.top, r.bottom];
-  }));
-  assert(bounds.every(([top], i) => !i || top >= bounds[i - 1][1]), "battlefield rows must retain separate hit targets");
+  assert(await home.locator(".table-card").evaluateAll(buttons => buttons.every(button => {
+    const r = button.getBoundingClientRect();
+    return [0.2, 0.5, 0.8].some(x => [0.2, 0.5, 0.8].some(y =>
+      button.contains(document.elementFromPoint(r.x + r.width * x, r.y + r.height * y))));
+  })), "each permanent has its own pointer target even when groups share a row");
   const landmarks = await Promise.all(["host", "utility", "land"].map(position));
   mine = initial.toReversed().map(c => c.id === "stone" ? { ...c, tapped: true }
     : c.id === "host" ? { ...c, attacking: true, counters: [{ name: "+1/+1", value: 1 }] } : c);
@@ -124,11 +125,16 @@ try {
     title: "Choose targets", minSelections: 1, maxSelections: 2, choices: [], options: [], cards: [], contextCards: [],
     targets: [{ kind: "card", objectId: "land", responseId: "island" }, { kind: "player", seat: 1, responseId: "opponent" }] });
   const island = piece("land").locator("button[data-actionable=true]");
+  const nextPage = home.getByRole("button", { name: "Next battlefield page" });
+  await page.getByRole("status", { name: "Battlefield choice" }).waitFor();
+  while (!await island.count() && await nextPage.count() && await nextPage.isEnabled()) await nextPage.click();
   await island.click();
   const cardRect = await island.boundingBox(), fieldRect = await home.boundingBox();
   assert(cardRect.width >= 60 && cardRect.y >= fieldRect.y && cardRect.y + cardRect.height <= fieldRect.y + fieldRect.height + 1,
-    "the complete selected permanent fits in the scrolled mobile battlefield");
-  assert(await home.evaluate(e => e.scrollTop > 0), "the bottom resource row scrolls into reach");
+    "the complete selected permanent fits in the mobile battlefield");
+  const overflow = await home.evaluate(e => ({ x: e.scrollLeft, y: e.scrollTop, excessHeight: e.scrollHeight - e.clientHeight }));
+  assert(overflow.x === 0 && overflow.y === 0 && overflow.excessHeight <= 1,
+    "selecting the bottom resource row does not require battlefield scrolling: " + JSON.stringify(overflow));
   await page.getByRole("button", { name: "Target Bob" }).click();
   await page.getByRole("button", { name: "Confirm", exact: true }).click({ trial: true });
   send("rules.prompt", { roomId, gameId, promptId, pending: false });

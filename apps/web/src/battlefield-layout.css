@@ -1,74 +1,63 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 /* SPDX-FileCopyrightText: 2026 Hexproof contributors */
 
-.duel .table {
-  --field-card-width: clamp(64px, min(8vw, 10dvh), 112px);
-  --field-card-height: calc(var(--field-card-width) * 1.39);
-  --field-row-height: calc(var(--field-card-height) + 8px);
-  --home-field-min: max(120px, var(--field-row-height));
-  --away-field-min: max(120px, var(--field-row-height));
-}
-@media (min-width: 571px) and (min-height: 720px) {
-  /* Give a developed side extra room while its opponent has at most one row.
-     When both sides fill up, each battlefield can scroll independently. */
-  .table:has(.battlefield > .field-row:nth-child(3)) { --developed-rows: 3; }
-  .table:has(.battlefield.home > .field-row:nth-child(2)):not(:has(.battlefield.away > .field-row:nth-child(2))) {
-    --home-field-share: 1.8fr;
-    --home-field-min: calc(var(--field-row-height) * var(--developed-rows, 2));
-  }
-  .table:has(.battlefield.away > .field-row:nth-child(2)):not(:has(.battlefield.home > .field-row:nth-child(2))) {
-    --away-field-share: 1.8fr;
-    --away-field-min: calc(var(--field-row-height) * var(--developed-rows, 2));
-  }
-}
 .duel .battlefield {
   contain: size;
-  min-height: 0;
-  grid-template-columns: minmax(0, 1fr);
-  grid-auto-rows: max-content;
-  align-content: safe center;
-  padding-block: 2px;
-  row-gap: 3px;
-  overflow-y: auto;
-  scrollbar-width: thin;
-}
-.battlefield .field-row {
-  display: flex;
-  flex-wrap: nowrap;
-  justify-content: flex-start;
-  align-items: center;
+  position: relative;
   min-width: 0;
-  min-height: max-content;
-  gap: .42rem;
-  padding: 2px 4px;
-  overflow-x: auto;
-  overscroll-behavior-x: contain;
-  scrollbar-width: thin;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: center;
+  padding: 0 clamp(5px, 1vw, 16px);
 }
-.field-cluster { position: relative; flex: none; display: flex; align-items: center; }
+.field-sheet { position: relative; width: 100%; }
+.battlefield .field-row, .field-cluster, .field-piece {
+  position: absolute;
+  display: block;
+  min-width: 0;
+  min-height: 0;
+  pointer-events: none;
+}
+.battlefield .field-row { padding: 0; }
 .field-cluster[data-linked] { border-radius: .4rem; background: var(--raised); outline: 1px solid var(--line-bright); }
 .field-piece {
-  position: relative;
-  flex: none;
-  display: grid;
-  place-items: center;
-  width: var(--field-card-height);
-  min-height: var(--field-card-height);
+  top: 0;
+  width: var(--field-card-width);
+  height: var(--field-card-height);
 }
 .field-piece > .card-slot {
   --card-width: var(--field-card-width);
   --card-height: var(--field-card-height);
-  width: var(--field-card-height);
+  width: 100%; height: 100%;
 }
-.field-piece + .field-piece[data-linked]::before {
-  content: "";
+.field-piece .table-card { pointer-events: auto; }
+.field-piece:has(:focus-visible), .field-cluster:has(:focus-visible), .field-row:has(:focus-visible) { z-index: 1; }
+.field-piece .permanent-declaration {
   position: absolute;
-  left: -.24rem;
-  top: 50%;
-  width: .48rem;
-  border-top: 2px solid var(--muted);
-  pointer-events: none;
+  bottom: 0;
+  max-height: 55%;
+  overflow: hidden;
 }
+.field-piece[data-overlapped] .permanent-totals { right: auto; left: 3px; }
+.field-piece[data-overlapped] .tapped .permanent-totals { left: auto; right: 3px; }
+.field-row[data-covered] .permanent-totals { top: 3px; bottom: auto; }
+.field-row[data-covered] .tapped .permanent-totals { left: 3px; right: auto; top: auto; bottom: 3px; }
+.field-pages {
+  position: absolute;
+  inset: 0 0 0 auto;
+  width: 40px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  font-size: .72rem;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+#root .field-pages button { flex: 0 1 28px; width: 36px; min-height: 20px; padding: 0; font-size: 1rem; }
+.field-pages :is(span, small) { line-height: 1; }
 .field-controller {
   position: absolute;
   bottom: 0;

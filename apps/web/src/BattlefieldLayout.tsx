@@ -1,20 +1,23 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Hexproof contributors
 
-import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { dismissOpenDetails } from "./boardMotion";
 import type { Card, CardMove, Player } from "./protocol";
+import { addToFrozenSheet, fitBattlefields, type Group, type Line, type Sheet, type Slot } from "./battlefieldFit";
 import "./battlefield-layout.css";
 
 const groups = ["resources", "utility", "creatures"] as const;
-type Group = typeof groups[number];
-type Slot = { id: string; seat: number; group: Group; root: string; parent?: string };
 type Layout = { slots: Slot[]; moveId: number };
 const labels: Record<Group, string> = { resources: "Lands and mana sources", utility: "Utility permanents", creatures: "Creatures" };
 
+export function currentCardTypes(card: Card): string[] {
+  return (card.typeLine ?? "").split(/\s[—–-]\s/, 1)[0].split(/\s+/);
+}
+
 function permanentGroup(card: Card): Group {
   // Older native projections also publish current P/T exclusively for creatures.
-  const types = (card.typeLine ?? "").split(/\s[—–-]\s/, 1)[0].split(/\s+/);
+  const types = currentCardTypes(card);
   if (card.creature ?? (types.includes("Creature") || card.power !== undefined)) return "creatures";
   return card.land || types.includes("Land") || card.manaSource ? "resources" : "utility";
 }
@@ -111,7 +114,8 @@ export function useBattlefieldLayout(scope: string, viewer: string, permanents: 
     setPreference({ key: prefKey, enabled });
     try { localStorage.setItem(prefKey, enabled ? "on" : "off"); } catch { /* In-memory preference. */ }
   }
-  return { cards, slots, auto, frozen, setAutomatic, arrange: () => setCommand("arrange"),
+  const stableSlots = useMemo(() => slots, [encoded]);
+  return { cards, slots: stableSlots, auto, frozen, setAutomatic, arrange: () => setCommand("arrange"),
     reset: () => { setAutomatic(true); setCommand("reset"); } };
 }
 type Field = ReturnType<typeof useBattlefieldLayout>;
@@ -155,41 +159,134 @@ function clusterMembers(root: string, slots: Slot[]) {
   return members;
 }
 
-export function BattlefieldRows({ field, seat, away, players, renderCard }: {
-  field: Field; seat: number; away?: boolean; players: Player[]; renderCard: (card: Card) => ReactNode;
-}) {
-  const lanes = away ? groups : [...groups].reverse();
-  return <>{lanes.map(group => {
-    const clusters = new Map<string, Slot[]>();
-    for (const slot of field.slots) {
-      if (slot.seat !== seat || slot.group !== group) continue;
-      if (!clusters.has(slot.root)) clusters.set(slot.root, []);
-      clusters.get(slot.root)!.push(slot);
+function orderedClusters(slots: Slot[], seat: number, away: boolean) {
+  const result: Slot[][] = [];
+  for (const group of away ? groups : [...groups].reverse()) {
+    const roots = new Map<string, Slot[]>();
+    for (const slot of slots) if (slot.seat === seat && slot.group === group) {
+      if (!roots.has(slot.root)) roots.set(slot.root, []);
+      roots.get(slot.root)!.push(slot);
     }
-    if (!clusters.size) return null;
-    const empty = ![...clusters.values()].some(slots => slots.some(s => field.cards.has(s.id)));
-    return <div key={group} role="group" aria-hidden={empty || undefined} aria-label={field.auto ? labels[group] : "Battlefield row"} data-field-group={group}
-      className={`permanents field-row ${group === "resources" ? "lands" : ""}`}>
-      {[...clusters].map(([root, slots]) => {
-        const present = new Set(slots.filter(s => field.cards.has(s.id)).map(s => s.id));
-        const linked = slots.some(s => present.has(field.cards.get(s.id)?.attachedTo ?? ""));
-        return <div key={root} className="field-cluster" data-host={field.cards.has(root) ? root : undefined}
-          data-linked={linked || undefined}>
-          {clusterMembers(root, slots).map(slot => {
-            const card = field.cards.get(slot.id);
-            const host = card?.attachedTo && field.cards.get(card.attachedTo);
-            const controller = card && card.controllerSeat !== seat && players.find(p => p.seat === card.controllerSeat);
-            return <div key={slot.id} className="field-piece" data-object={card?.id} aria-hidden={!card || undefined}
-              data-attached-to={host ? host.id : undefined} data-linked={host && present.has(host.id) || undefined}
-              role={host || controller ? "group" : undefined} aria-label={host || controller ?
-                [host && `Attached to ${publicName(host)}`, controller && `Controlled by ${controller.name}`].filter(Boolean).join(". ") : undefined}
-              title={host ? `Attached to ${publicName(host)}` : undefined}>
-              {card && renderCard(card)}
-              {controller && <span className="field-controller">{controller.name}</span>}
-            </div>;
-          })}
-        </div>;
-      })}
-    </div>;
-  })}</>;
+    for (const [root, members] of roots) result.push(clusterMembers(root, members));
+  }
+  return result;
+}
+
+export function useBattlefieldFit(field: Field, away: number | undefined, home: number, scope: string, declaringAttackers: boolean) {
+  const table = useRef<HTMLElement>(null);
+  const [size, setSize] = useState({ width: [900, 900] as [number, number], height: 320, preferred: 80 });
+  useLayoutEffect(() => {
+    const fields = table.current?.querySelectorAll<HTMLElement>(".battlefield");
+    if (!fields || fields.length !== 2) return;
+    function measure() {
+      const width = (el: HTMLElement) => {
+        const style = getComputedStyle(el);
+        return Math.floor(el.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight));
+      };
+      const [a, h] = fields!;
+      const w = [width(a), width(h)] as [number, number];
+      const height = Math.round(a.getBoundingClientRect().height + h.getBoundingClientRect().height);
+      const preferred = Math.round(Math.max(64, Math.min(112, innerWidth * .08, innerHeight * .10)));
+      setSize(old => old.width[0] === w[0] && old.width[1] === w[1] && old.height === height &&
+        old.preferred === preferred ? old : { width: w, height, preferred });
+    }
+    measure();
+    const observer = new ResizeObserver(measure);
+    fields.forEach(area => observer.observe(area));
+    window.addEventListener("resize", measure);
+    return () => { observer.disconnect(); window.removeEventListener("resize", measure); };
+  }, [scope, away]);
+  const clusters = useMemo<[Slot[][], Slot[][]]>(() => [
+    orderedClusters(field.slots, away ?? -1, true), orderedClusters(field.slots, home, false),
+  ], [field.slots, away, home]);
+  const freezeKey = field.frozen ? JSON.stringify([scope, size, declaringAttackers]) : undefined;
+  const previous = useRef<{ key?: string; fit: ReturnType<typeof fitBattlefields> }>(undefined);
+  const saved = freezeKey && previous.current?.key === freezeKey ? previous.current.fit : undefined;
+  const fit = useMemo(() => {
+    if (!saved) return fitBattlefields(clusters, { ...size, declaringAttackers, reservePager: field.frozen });
+    const sheets: [Sheet, Sheet] = [addToFrozenSheet(saved.sheets[0], clusters[0], size.width[0]),
+      addToFrozenSheet(saved.sheets[1], clusters[1], size.width[1])];
+    return sheets.every((sheet, i) => sheet === saved.sheets[i]) ? saved : { ...saved, sheets };
+  }, [saved, clusters, size, declaringAttackers, field.frozen]);
+  useLayoutEffect(() => { previous.current = { key: freezeKey, fit }; }, [freezeKey, fit]);
+  const style = {
+    "--away-field-share": fit.fraction + "fr", "--home-field-share": (1 - fit.fraction) + "fr",
+    "--away-field-min": fit.floor * fit.fraction + "px", "--home-field-min": fit.floor * (1 - fit.fraction) + "px",
+  } as CSSProperties;
+  return { table, style, sheets: fit.sheets };
+}
+
+function segments(line: Line, same: (a: Slot, b: Slot) => boolean) {
+  const result: Line[] = [];
+  for (const cell of line) {
+    let last = result.at(-1);
+    if (!last || !same(last[0].slot, cell.slot)) result.push(last = []);
+    last.push(cell);
+  }
+  return result;
+}
+
+export function BattlefieldRows({ field, seat, sheet, players, renderCard, selected, choices, choiceKey }: {
+  field: Field; seat: number; sheet: Sheet; players: Player[]; renderCard: (card: Card) => ReactNode;
+  selected: (id: string) => boolean; choices: ReadonlySet<string>; choiceKey: string;
+}) {
+  const [requested, setRequested] = useState(0);
+  const count = Math.max(1, Math.ceil(sheet.lines.length / sheet.perPage));
+  const page = Math.min(requested, count - 1);
+  useLayoutEffect(() => { if (page !== requested) setRequested(page); }, [requested, page]);
+  const handled = useRef<string>(undefined);
+  useLayoutEffect(() => {
+    if (handled.current === choiceKey) return;
+    handled.current = choiceKey;
+    const relevant = sheet.lines.map(line => line.some(({ slot }) => choices.has(slot.id)));
+    if (relevant.slice(page * sheet.perPage, (page + 1) * sheet.perPage).includes(true)) return;
+    const first = relevant.indexOf(true);
+    if (first >= 0) setRequested(Math.floor(first / sheet.perPage));
+  }, [choiceKey, choices, page, sheet]);
+  const visible = sheet.lines.slice(page * sheet.perPage, (page + 1) * sheet.perPage);
+  const selectedCount = count > 1 ? sheet.lines.flat().filter(({ slot }) => selected(slot.id)).length : 0;
+  if (!visible.length) return null;
+  const pitch = new Map(visible.flatMap(line => line.slice(0, -1).map((cell, i) => [cell.slot.id, line[i + 1].x - cell.x] as const)));
+  const edge = Math.ceil(.29 * sheet.paper) + 2;
+  const faceHeight = sheet.paper * 1.39;
+  return <div className="field-sheet" style={{ "--field-card-width": sheet.paper + "px",
+    "--field-card-height": faceHeight + "px", height: sheet.outerHeight + (visible.length - 1) * sheet.pitchY } as CSSProperties}>
+    {visible.map((line, index) => segments(line, (a, b) => a.group === b.group).map(row => {
+      const group = row[0].slot.group;
+      const left = row[0].x - edge;
+      return <div key={row[0].slot.id} role="group" aria-label={field.auto ? labels[group] : "Battlefield row"}
+        data-field-group={group} data-covered={index < visible.length - 1 && sheet.pitchY < faceHeight || undefined} className={`permanents field-row ${group === "resources" ? "lands" : ""}`}
+        style={{ top: index * sheet.pitchY, left, height: sheet.outerHeight, width: row.at(-1)!.x - left + sheet.paper + edge }}>
+        {segments(row, (a, b) => a.root === b.root).map(cluster => {
+          const root = cluster[0].slot.root;
+          const linked = cluster.some(({ slot }) => field.cards.get(slot.id)?.attachedTo);
+          const start = cluster[0].x;
+          return <div key={root} className="field-cluster" data-host={field.cards.has(root) ? root : undefined}
+            data-linked={linked || undefined} style={{ left: start - left, top: (sheet.outerHeight - faceHeight) / 2,
+              width: cluster.at(-1)!.x - start + sheet.paper, height: faceHeight }}>
+            {cluster.map(({ slot, x }) => {
+              const card = field.cards.get(slot.id);
+              const host = card?.attachedTo && field.cards.get(card.attachedTo);
+              const controller = card && card.controllerSeat !== seat && players.find(p => p.seat === card.controllerSeat);
+              return <div key={slot.id} className="field-piece" data-object={card?.id} aria-hidden={!card || undefined}
+                style={{ left: x - start }} data-overlapped={(pitch.get(slot.id) ?? Infinity) < sheet.paper * 1.2 || undefined}
+                data-attached-to={host ? host.id : undefined} data-linked={host ? true : undefined}
+                role={host || controller ? "group" : undefined} aria-label={host || controller ?
+                  [host && `Attached to ${publicName(host)}`, controller && `Controlled by ${controller.name}`].filter(Boolean).join(". ") : undefined}
+                title={host ? `Attached to ${publicName(host)}` : undefined}>
+                {card && renderCard(card)}
+                {controller && <span className="field-controller">{controller.name}</span>}
+              </div>;
+            })}
+          </div>;
+        })}
+      </div>;
+    }))}
+    {count > 1 && <nav className="field-pages" aria-label={`${players.find(player => player.seat === seat)?.name} battlefield pages`}>
+      <button type="button" aria-label="Previous battlefield page" disabled={page === 0} onClick={() => setRequested(page - 1)}>‹</button>
+      <span aria-live="polite">{page + 1}/{count}</span>
+      {selectedCount > 0 && <small aria-label={`${selectedCount} selected`}>✓{selectedCount}</small>}
+      <button type="button" aria-label="Next battlefield page" disabled={page === count - 1} onClick={() => setRequested(page + 1)}>›</button>
+    </nav>}
+  </div>;
 }

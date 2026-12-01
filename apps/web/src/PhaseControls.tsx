@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useId, useState, useSyncExternalStore } from "react";
 import type { RulesPriority, Snapshot } from "./protocol";
 
 import { defaultPrioritySettings, phases, stepOf, type PrioritySettings, type YieldTarget } from "./priorityPolicy";
@@ -111,29 +111,42 @@ export function usePriorityStops(roomId: string, online: boolean, sendPriority: 
 }
 
 type RailSettings = ReturnType<typeof usePriorityStops>;
+const compactPhases = window.matchMedia("(max-width: 570px), (max-height: 690px)");
+function subscribeToRailSize(update: () => void) {
+  compactPhases.addEventListener("change", update);
+  return () => compactPhases.removeEventListener("change", update);
+}
 export function PhaseControls({ game, turnLabel, myTurn, online, stops, hold, toggleStop, setHold,
   temporary, oneShot, setOneShot, settings, setSettings, canRestorePrevious, finishStopMigration, clearPermanentStops,
   spectatorNames }: RailSettings & {
   game: Snapshot; turnLabel: string; myTurn: boolean; online: boolean; spectatorNames?: [string, string];
 }) {
   const step = stepOf(game);
+  const compact = useSyncExternalStore(subscribeToRailSize, () => compactPhases.matches);
+  const panelId = useId();
   return <aside className="phase-rail" aria-label="Turn phases">
-    <header className="turn-widget"><strong>Turn {game.turn || "—"}</strong><small>{turnLabel}</small></header>
-    <div className="phase-sides" aria-hidden="true">{sides.map(([side, , short], index) =>
-      <span key={side} title={spectatorNames?.[index]}>{spectatorNames?.[index] ?? short}</span>)}</div>
-    <ol className="phase-track">{phases.map(([id, label, short]) => <li key={id} data-phase={id}
-      aria-current={step === id && !game.gameOver ? "step" : undefined}>
-      {sides.map(([side, description], index) => {
-        const key = `${side}:${id}`;
-        const name = spectatorNames ? `${spectatorNames[index]} · ${label}` : `${description} · ${label} stop`;
-        return <button key={side} type="button" className="phase-stop" aria-label={name} title={name}
-          data-side={side} data-active={!game.gameOver && step === id && (side === "own") === myTurn}
-          data-once={temporary.has(key) || undefined} aria-description={temporary.has(key) ? "Stop once" : undefined}
-          aria-pressed={spectatorNames ? undefined : stops.has(key) || temporary.has(key)} disabled={Boolean(spectatorNames)}
-          onClick={() => toggleStop(key)} />;
-      })}
-      <span className="phase-label">{short}</span>
-    </li>)}</ol>
+    {compact
+      ? <button type="button" className="phase-picker-toggle quiet" popoverTarget={panelId} aria-label="Show turn phases"
+          aria-description={turnLabel}>Turn {game.turn || "—"} · {phases.find(([id]) => id === step)?.[2] ?? "Phases"} ▾</button>
+      : <header className="turn-widget"><strong>Turn {game.turn || "—"}</strong><small>{turnLabel}</small></header>}
+    <div id={panelId} className="phase-picker" popover={compact ? "auto" : undefined}>
+      {compact && <strong className="phase-turn-label">{turnLabel}</strong>}
+      <div className="phase-sides" aria-hidden="true">{sides.map(([side, , short], index) =>
+        <span key={side} title={spectatorNames?.[index]}>{spectatorNames?.[index] ?? short}</span>)}</div>
+      <ol className="phase-track">{phases.map(([id, label, short]) => <li key={id} data-phase={id}
+        aria-current={step === id && !game.gameOver ? "step" : undefined}>
+        {sides.map(([side, description], index) => {
+          const key = `${side}:${id}`;
+          const name = spectatorNames ? `${spectatorNames[index]} · ${label}` : `${description} · ${label} stop`;
+          return <button key={side} type="button" className="phase-stop" aria-label={name} title={name}
+            data-side={side} data-active={!game.gameOver && step === id && (side === "own") === myTurn}
+            data-once={temporary.has(key) || undefined} aria-description={temporary.has(key) ? "Stop once" : undefined}
+            aria-pressed={spectatorNames ? undefined : stops.has(key) || temporary.has(key)} disabled={Boolean(spectatorNames)}
+            onClick={() => toggleStop(key)} />;
+        })}
+        <span className="phase-label">{short}</span>
+      </li>)}</ol>
+    </div>
     <button type="button" role="switch" aria-checked={!spectatorNames && hold} className="priority-hold"
       aria-keyshortcuts="Control" title="Toggle hold priority (Ctrl)" disabled={Boolean(spectatorNames) || !online || game.gameOver}
       onClick={() => setHold(!hold)}>Hold priority</button>

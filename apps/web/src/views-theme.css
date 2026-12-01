@@ -428,9 +428,9 @@
     grid-template:
       "opponent top-hand" auto
       "opponent tools" auto
-      "away away" minmax(var(--field-row-height), 1fr)
+      "away away" minmax(var(--away-field-min, 95px), var(--away-field-share, 1fr))
       "divide divide" auto
-      "home home" minmax(var(--field-row-height), 1fr)
+      "home home" minmax(var(--home-field-min, 95px), var(--home-field-share, 1fr))
       "owner bottom-hand" auto
       "actions actions" auto
       / minmax(9.5rem, .86fr) minmax(0, 1fr);

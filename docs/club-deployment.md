@@ -259,6 +259,13 @@ To name a card or choose a type, enter part of the name in the search field.
 Public choices appear in the game log. A permanent such as Cavern of Souls
 also shows its chosen type on the battlefield. Copies carry a **Copy** badge
 and creatures with summoning sickness carry a **zzZ** badge.
+Each planeswalker shows its current loyalty on its battlefield card. If it
+is also a creature, its power and toughness remain visible alongside loyalty.
+The two battlefields share space according to their contents. Crowded rows
+overlap at the edges. When a side needs more space than the screen can show,
+use the arrows at the edge of that battlefield to reach its other cards.
+On a phone or a short landscape display, tap the turn and step at the bottom
+to open the phase stops.
 
 Cards entering the battlefield together enter in one batch. When several
 triggered or replacement effects require an order, drag their source cards
