@@ -19,6 +19,41 @@ import java.util.*;
 import static org.hexproof.forge.NativeCallbackRegressionTest.*;
 
 public final class NativeReplayRegressionTest {
+    private static JsonObject json(String source) {
+        return JsonParser.parseString(source).getAsJsonObject();
+    }
+
+    private static void checkCaptionPrivacy() {
+        JsonObject view = json("""
+                {"players":[{"id":"player-1","name":"Opponent"}],"stack":[],"zones":[{"cards":[
+                {"id":"card-7","identity":{"name":"Lightning Bolt"}},{"id":"card-8","identity":{}}]}]}
+                """);
+        JsonObject menu = json("""
+                {"presentation":{"title":"Put Hidden Forest on top"},"options":[{"label":"First"},
+                {"label":"After Hidden Forest","card":{"name":"Hidden Forest"}}],
+                "actions":[{"id":"hidden-token","type":"cast","cardId":"card-8","label":"Cast Hidden Forest"}]}
+                """);
+        String order = NativeReplayCaption.describe(menu, json("""
+                {"type":"reorderDecision","orderedIds":["order-2","order-0","order-1"]}
+                """), view);
+        String otherOrder = NativeReplayCaption.describe(menu, json("""
+                {"type":"reorderDecision","orderedIds":["order-0","order-1","order-2"]}
+                """), view);
+        require(order.equals("Reorder 3 items") && order.equals(otherOrder), "Private library permutation entered the caption");
+        require(NativeReplayCaption.describe(menu, json("""
+                {"type":"selectionDecision","chosenIndices":[1]}
+                """), view).equals("Select 1 option"), "Private placement or card name entered the caption");
+        require(NativeReplayCaption.describe(menu, json("""
+                {"type":"act","actionId":"hidden-token"}
+                """), view).equals("Cast a hidden card"), "Private playable card leaked through its action label");
+        require(NativeReplayCaption.describe(menu, json("""
+                {"type":"boardTargets","chosen":[{"id":"card-7","oracle":"secret prompt text"},{"id":"private-any-token"}]}
+                """), view).equals("Choose targets — Lightning Bolt, hidden object"), "Targets must resolve only from the saved board");
+        require(NativeReplayCaption.describe(menu, json("""
+                {"type":"futureDecision","private-key":"private-token"}
+                """), view).equals("Submit decision"), "An unrecognized response leaked private data");
+    }
+
     public static final class Observer {
         final NativeSession session;
         final JsonArray frames = new JsonArray();
@@ -35,6 +70,7 @@ public final class NativeReplayRegressionTest {
         }
     }
     public static void main(String[] args) throws Exception {
+        checkCaptionPrivacy();
         NativeProfile.create();
         try (NativeGuiBase base = new NativeGuiBase(args[0])) {
             GuiBase.setInterface(base.proxy()); FModel.initialize(null, prefs -> null);
@@ -106,14 +142,17 @@ public final class NativeReplayRegressionTest {
                 require(decision.getAsJsonArray("combat").size() == 2, "Recorded attack/block links missing");
                 long before = decision.get("sequence").getAsLong();
                 session.replay.read(before);
-                JsonObject menu = JsonParser.parseString("{\"actions\":[{\"id\":\"token-7\",\"label\":\"Cast Lightning Bolt\"}]}").getAsJsonObject();
+                JsonObject menu = json("""
+                        {"actions":[{"id":"token-7","type":"activateAbility","label":"Private prompt detail"}]}
+                        """);
+                menu.getAsJsonArray("actions").get(0).getAsJsonObject().addProperty("cardId", NativeSession.cardId(attacker));
                 JsonObject cast = JsonParser.parseString("{\"type\":\"act\",\"actionId\":\"token-7\"}").getAsJsonObject();
                 session.replay.operation(1, menu, cast);
                 JsonArray operations = JsonParser.parseString(session.replay.read(before)).getAsJsonObject().getAsJsonArray("frames");
                 require(operations.size() == 1, "One submitted response must produce one operation");
                 JsonObject operation = operations.get(0).getAsJsonObject();
                 require(operation.get("kind").getAsString().equals("Operation") && operation.get("actor").getAsInt() == 1
-                        && operation.get("text").getAsString().equals("Cast Lightning Bolt"), "Missing actor or choice label");
+                        && operation.get("text").getAsString().equals("Activate ability of Grizzly Bears"), "Missing actor or choice label");
                 require(operation.get("view").equals(decision.get("view")) && !operation.toString().contains("token-7"),
                         "Operation lost its pre-action board or leaked a command token");
                 System.out.println("PASS " + observer.frames.size() + " event snapshots, two automatic resolutions, intermediate life 17, both private hands and combat relationships");

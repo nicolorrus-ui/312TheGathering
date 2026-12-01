@@ -10,9 +10,14 @@
     "tools/forge-printings/NativePrintingIndex.java": "34c0d653cb68e3677e9815cf01b966a14fe057d5112b6a210a076ed72319e0bd"
   },
   "resolverSources": {
-    "third_party/forge-runtime/native-host/src/main/java/org/hexproof/forge/NativeSession.java": "9a48b58a6cf8dc6980bdf7e19d09ba5e33763414aee649039d2a906eeec89dba",
     "third_party/forge-runtime/native-host/src/main/java/org/hexproof/forge/NativeCardNames.java": "e216b7ff1e0b2c79907bbf58e48101add9217fbace58eeffeba0cb0bb9ced291",
     "third_party/forge-runtime/native-host/src/main/java/org/hexproof/forge/NativePrintingAliases.java": "c7464cc4b09422d1682e494a4621231d071eeeb079ce918f89e810efec093a1a"
+  },
+  "resolverSourcePreservation": {
+    "third_party/forge-runtime/native-host/src/main/java/org/hexproof/forge/NativeSession.java": {
+      "censusCommit": "76cc3374a9e020e814ee6308e396c9b32646167e",
+      "registrationRegionSha256": "10890281b0d41700c969d3177b014017ece5f461e2b20bd6a9746f1e3d289dbc"
+    }
   },
   "exactPrintings": 89090,
   "aliasedPrintings": 13103,
