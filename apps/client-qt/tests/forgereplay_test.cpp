@@ -115,6 +115,24 @@ class TestForgeReplay : public QObject
         QVERIFY(restarted.open(id));
         QCOMPARE(restarted.count(), 5);
     }
+    void navigateConfirmedOperations()
+    {
+        QTemporaryDir directory;
+        ForgeReplayService service(nullptr, directory.path());
+        service.acceptGrant(server, grant());
+        service.download(id);
+        auto first = frame(2);
+        first.insert(u"kind"_s, u"Operation"_s);
+        auto second = frame(4);
+        second.insert(u"kind"_s, u"Operation"_s);
+        service.acceptPage(server, page(0, {frame(1), first, frame(3), second}, 4));
+        service.nextOperation(1);
+        QCOMPARE(service.position(), 1);
+        service.nextOperation(1);
+        QCOMPARE(service.position(), 3);
+        service.nextOperation(-1);
+        QCOMPARE(service.position(), 1);
+    }
     void rejectsBrokenPagesAndFiles()
     {
         QTemporaryDir directory;

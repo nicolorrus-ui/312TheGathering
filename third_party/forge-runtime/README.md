@@ -6,9 +6,11 @@ upstream revision, native adapter revision and reviewed native patch.
 The adapter reuses native inputs, costs, legal choices and cancellation.
 The old Manabrew harness, fork patches and build path have been retired.
 
-Club's Docker build compiles adapter 50 from the checkout against the pinned
-revision 43 base. Dedicated and shared workers report adapter 50 in their
+Club's Docker build compiles adapter 51 from the checkout against the pinned
+revision 43 base. Dedicated and shared workers report adapter 51 in their
 `reset` responses, matching the runtime ID in the packaged diagnostic index.
+
+Revision 51 records each accepted native player input as an Operation frame at its pre-action decision boundary.
 
 Revision 43 updates the engine and its card resources to [Forge 230914a4](https://github.com/Card-Forge/forge/commit/230914a40a9e1e767391c3be990a349015b35761).
 The [adapter-43 release](https://github.com/nicolorrus-ui/312TheGathering/releases/tag/forge-runtime-230914a40a9e1e767391c3be990a349015b35761-adapter43)

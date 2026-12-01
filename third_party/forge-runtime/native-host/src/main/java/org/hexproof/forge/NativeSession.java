@@ -504,6 +504,7 @@ final class NativeSession implements AutoCloseable {
             Pending previous;
             synchronized (this) {
                 check(); previous = pending; pending = null;
+                replay.operation(player, new JsonObject(), object("type", "concede"));
                 nativeActionQueued = previous == null || previous.answer() == null;
             }
             Runnable concede = () -> {
@@ -574,7 +575,10 @@ final class NativeSession implements AutoCloseable {
             if (!text(response, "type", "").equals(expected) || !response.has("output") || !response.get("output").isJsonObject()) {
                 throw new IllegalArgumentException("Response does not match the current prompt family");
             }
-            action = current.prepare().apply(response.getAsJsonObject("output"));
+            JsonObject output = response.getAsJsonObject("output");
+            action = current.prepare().apply(output);
+            int actor = index(player(current.envelope().get("decidingPlayerId").getAsString()));
+            replay.operation(actor, current.envelope().getAsJsonObject("input"), output);
             nativeActionQueued = current.onEdt();
             pending = null;
         }

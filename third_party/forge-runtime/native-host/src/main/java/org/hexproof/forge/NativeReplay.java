@@ -34,6 +34,8 @@ final class NativeReplay {
     private long sequence;
     private int bytes;
     private boolean complete;
+    // Retain the last paused view even after the hub acknowledges its journal page.
+    private JsonObject decisionFrame;
 
     NativeReplay(Game game, String gameId, boolean enabled) {
         this.game = game; this.gameId = gameId;
@@ -90,11 +92,36 @@ final class NativeReplay {
             frame.addProperty("text", text == null ? "" : text.substring(0, Math.min(text.length(), 1200)));
             frame.add("view", view);
             frame.add("combat", combat());
-            String encoded = frame.toString();
-            int size = encoded.getBytes(StandardCharsets.UTF_8).length;
-            if (bytes + size > MAX_BYTES || entries.size() >= 2000) { complete = false; return; }
-            entries.add(new Entry(sequence, encoded, size)); bytes += size;
+            if (kind.equals("Decision")) decisionFrame = frame;
+            append(frame);
         } catch (RuntimeException error) { complete = false; }
+    }
+
+    // The submitting thread only copies an immutable captured frame. It must never
+    // walk the live game while the native input thread is stalled on a prompt.
+    synchronized void operation(int actor, JsonObject input, JsonObject output) {
+        if (!complete) return;
+        if (decisionFrame == null) { complete = false; return; }
+        try {
+            JsonObject frame = new JsonObject();
+            frame.add("view", decisionFrame.get("view"));
+            frame.add("combat", decisionFrame.get("combat"));
+            frame.addProperty("sequence", ++sequence);
+            frame.addProperty("elapsedMs", (System.nanoTime() - started) / 1_000_000);
+            frame.addProperty("actor", actor);
+            frame.addProperty("kind", "Operation");
+            String label = NativeReplayCaption.describe(input, output, frame.getAsJsonObject("view"));
+            frame.addProperty("text", label.substring(0, Math.min(label.length(), 1200)));
+            append(frame);
+        } catch (RuntimeException error) { complete = false; }
+    }
+
+    private void append(JsonObject frame) {
+        String encoded = frame.toString();
+        int size = encoded.getBytes(StandardCharsets.UTF_8).length;
+        if (bytes + size > MAX_BYTES || entries.size() >= 2000) { complete = false; return; }
+        entries.add(new Entry(sequence, encoded, size));
+        bytes += size;
     }
 
     private JsonArray combat() {

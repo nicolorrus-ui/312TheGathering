@@ -104,6 +104,18 @@ public final class NativeReplayRegressionTest {
                         && decision.getAsJsonObject("view").get("priorityPlayerId").getAsString().equals("player-1"),
                         "Decision owner was confused with the turn owner");
                 require(decision.getAsJsonArray("combat").size() == 2, "Recorded attack/block links missing");
+                long before = decision.get("sequence").getAsLong();
+                session.replay.read(before);
+                JsonObject menu = JsonParser.parseString("{\"actions\":[{\"id\":\"token-7\",\"label\":\"Cast Lightning Bolt\"}]}").getAsJsonObject();
+                JsonObject cast = JsonParser.parseString("{\"type\":\"act\",\"actionId\":\"token-7\"}").getAsJsonObject();
+                session.replay.operation(1, menu, cast);
+                JsonArray operations = JsonParser.parseString(session.replay.read(before)).getAsJsonObject().getAsJsonArray("frames");
+                require(operations.size() == 1, "One submitted response must produce one operation");
+                JsonObject operation = operations.get(0).getAsJsonObject();
+                require(operation.get("kind").getAsString().equals("Operation") && operation.get("actor").getAsInt() == 1
+                        && operation.get("text").getAsString().equals("Cast Lightning Bolt"), "Missing actor or choice label");
+                require(operation.get("view").equals(decision.get("view")) && !operation.toString().contains("token-7"),
+                        "Operation lost its pre-action board or leaked a command token");
                 System.out.println("PASS " + observer.frames.size() + " event snapshots, two automatic resolutions, intermediate life 17, both private hands and combat relationships");
             }
         }

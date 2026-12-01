@@ -354,6 +354,20 @@ void ForgeReplayService::step(int delta)
     pause();
     seek(std::clamp(m_position + delta, 0, std::max(0, count() - 1)));
 }
+void ForgeReplayService::nextOperation(int direction)
+{
+    pause();
+    if (m_position < 0 || direction == 0)
+        return;
+    const int delta = direction > 0 ? 1 : -1;
+    for (int i = m_position + delta; i >= 0 && i < count(); i += delta) {
+        if (m_frames.at(i).toObject().value(u"kind"_s).toString() == u"Operation"_s) {
+            seek(i);
+            return;
+        }
+    }
+}
+
 void ForgeReplayService::nextTurn(int direction)
 {
     pause();

@@ -75,6 +75,7 @@ class ForgeReplayService final : public QObject
     Q_INVOKABLE bool exportFile(const QUrl &url);
     Q_INVOKABLE void seek(int position);
     Q_INVOKABLE void step(int delta);
+    Q_INVOKABLE void nextOperation(int direction);
     Q_INVOKABLE void nextTurn(int direction);
     Q_INVOKABLE void togglePlaying();
     Q_INVOKABLE void pause();
