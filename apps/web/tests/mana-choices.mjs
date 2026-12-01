@@ -17,11 +17,16 @@ const game = { roomId, gameId, turn: 4, activeSeat: 0, prioritySeat: 0, step: "m
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM ?? "/usr/bin/chromium",
   args: ["--no-sandbox", "--disable-dev-shm-usage"] });
 
-async function checkMenu(page, viewport, sourceRect, choices = fixture.choices, title = fixture.title) {
+async function checkMenu(page, viewport, source, choices = fixture.choices, title = fixture.title) {
   const menu = page.getByRole("group", { name: title, exact: true });
   await menu.waitFor();
   assert.equal(await page.locator(".decision").count(), 0);
-  const rect = await menu.boundingBox();
+  // The mana prompt can change the dock and battlefield geometry. Sample the
+  // live source and menu together, or use the last bounds of a sacrificed land.
+  const [rect, sourceRect] = await menu.evaluate((node, source) => [
+    node.getBoundingClientRect().toJSON(),
+    typeof source === "string" ? document.querySelector(`.battlefield [data-card-id="${CSS.escape(source)}"]`).getBoundingClientRect().toJSON() : source,
+  ], source);
   assert.ok(rect && rect.x >= 0 && rect.y >= 0 && rect.x + rect.width <= viewport.width &&
     rect.y + rect.height <= viewport.height, "the whole mana menu stays within the viewport");
   assert.ok(Math.abs(sourceRect.y - (rect.y + rect.height)) < 14, "the menu is directly above the source");
@@ -78,7 +83,7 @@ try {
     await source.waitFor();
     await answer(source, { responseId: "action:8" });
     prompt({});
-    let menu = await checkMenu(page, viewport, await source.boundingBox());
+    let menu = await checkMenu(page, viewport, manaSourceId);
     // The sacrifice snapshot can arrive on either side of the mana prompt.
     const shownAt = await source.boundingBox();
     snapshot(false);
@@ -140,7 +145,7 @@ try {
       sourcePrompt("chooseAction", painland);
       await answer(reef, { responseId: "action:8" });
       prompt({ title, manaSourceId: painland.id, choices: painChoices, minChoiceTotal: 0 });
-      menu = await checkMenu(page, viewport, await reef.boundingBox(), painChoices, title);
+      menu = await checkMenu(page, viewport, painland.id, painChoices, title);
       assert.equal(await menu.getByRole("button").count(), 4, "three single-color choices plus optional Cancel");
       const button = menu.getByRole("button", { name: color.label, exact: true });
       assert.equal(await button.getAttribute("title"), color.label);
@@ -157,8 +162,15 @@ try {
     const gate = page.locator(`.battlefield [data-card-id="${filter.id}"]`);
     await answer(gate, { responseId: "action:8" });
     prompt({ title, manaSourceId: filter.id, choices: pairs, minChoiceTotal: 0 });
-    menu = await checkMenu(page, viewport, await gate.boundingBox(), pairs, title);
+    menu = await checkMenu(page, viewport, filter.id, pairs, title);
     assert.equal(await menu.getByRole("button").count(), 5, "colorless, three pairs and optional Cancel");
+    snapshot(true, { ...filter, tapped: true });
+    await gate.and(page.locator('[data-tapped="true"]')).waitFor();
+    await gate.evaluate(async node => {
+      await Promise.all(node.getAnimations().map(animation => animation.finished));
+      await new Promise(requestAnimationFrame);
+    });
+    menu = await checkMenu(page, viewport, filter.id, pairs, title);
     await answer(menu.getByRole("button", { name: pairs[2].label }), { responseId: "$submit", choiceIds: [pairs[2].responseId] });
 
     const abilities = [{ responseId: "choice:0", label: "{1}, {T}: Draw a card.", weight: 1 },

@@ -43,17 +43,28 @@ function AnchoredMenu({ title, gameId, sourceId, anchor, vertical, children, clo
       node.style.visibility = "visible";
     };
     position();
+    // A payment prompt can resize a battlefield or move the card amongst its
+    // neighbours without resizing the duel table or replacing the card node.
     const resize = new ResizeObserver(position);
     resize.observe(node);
     const cards = new MutationObserver(position);
     const table = board?.querySelector(".table");
-    if (table) { resize.observe(table); cards.observe(table, { childList: true, subtree: true }); }
+    if (table) {
+      resize.observe(table);
+      cards.observe(table, { childList: true, subtree: true });
+      table.querySelectorAll(".battlefield").forEach(field => {
+        resize.observe(field);
+        cards.observe(field, { attributes: true, attributeFilter: ["class", "style", "data-attack-state"], subtree: true });
+      });
+      table.addEventListener("transitionend", position);
+    }
     window.addEventListener("resize", position);
     window.addEventListener("scroll", position, true);
     node.querySelector("button")?.focus({ preventScroll: true });
     return () => {
       resize.disconnect();
       cards.disconnect();
+      table?.removeEventListener("transitionend", position);
       window.removeEventListener("resize", position);
       window.removeEventListener("scroll", position, true);
     };

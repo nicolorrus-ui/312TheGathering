@@ -8,7 +8,7 @@ import { CardSurface, surfaceIdentity } from "./CardSurface";
 import { DecisionAutomationSettings, useDecisionAutomation } from "./DecisionAutomationSettings";
 import { BroadcastOracle } from "./BroadcastOracle";
 import { CardMovements } from "./CardMovements";
-import { BattlefieldRows, BattlefieldSettings, useBattlefieldLayout } from "./BattlefieldLayout";
+import { BattlefieldRows, BattlefieldSettings, currentCardTypes, useBattlefieldFit, useBattlefieldLayout } from "./BattlefieldLayout";
 import { battlefieldChoice, requiresZonePicker, BattlefieldActions, rangeIds, useBattlefieldBox } from "./BattlefieldChoice";
 import { CardFilters, matchingCard, emptyCardFilter, type CardFilter } from "./CardChoiceGrid";
 import { SpellStack, type StackEntry } from "./SpellStack";
@@ -48,20 +48,24 @@ function fanPosition(index: number, count: number): CSSProperties {
 const disclosed = (card: Card) => Boolean(card.visible && card.identity?.name);
 const visibleFace = (card: Card) => card.visible && !card.faceDown && card.identity?.name ? card.identity : undefined;
 
-function TableCard({ card, actionable, selected, activate, drag, dragging, inspect, hover, style, attack, inZoneViewer, external, choiceId }: {
+function TableCard({ card, actionable, selected, activate, drag, dragging, inspect, hover, style, attack, inZoneViewer, battlefield, external, choiceId }: {
   card: Card; actionable?: boolean; selected?: boolean; activate?: (event: MouseEvent<HTMLButtonElement>) => void; choiceId?: string;
   drag?: ButtonHTMLAttributes<HTMLButtonElement>; inspect?: () => void; hover: CardHover; style?: CSSProperties;
-  dragging?: boolean; attack?: AttackControl; inZoneViewer?: boolean; external?: ExternalPlayable;
+  dragging?: boolean; attack?: AttackControl; inZoneViewer?: boolean; battlefield?: boolean; external?: ExternalPlayable;
 }) {
   const face = surfaceIdentity(card, Boolean(external?.preparedSourceId), external?.manaCost);
   const declaration = face && !inZoneViewer ? card.annotations?.filter((item) =>
     item.kind === "namedCard" || item.kind === "chosenType").map((item) =>
     (item.kind === "namedCard" ? "Named: " : "Type: ") + item.value).join(" · ") : undefined;
+  // Forge omits counters with zero copies. Only the current permanent types
+  // determine whether a loyalty total is applicable, including on face-down cards.
+  const loyalty = battlefield && currentCardTypes(card).includes("Planeswalker")
+    ? card.counters?.find(counter => counter.name.toUpperCase() === "LOYALTY")?.value ?? 0 : undefined;
   const name = face?.name ?? (card.faceDown ? "Face-down permanent" : "Hidden card");
   return <div className={`card-slot ${card.tapped ? "tapped" : ""}`} data-dragging={dragging || undefined} style={style}>
     <button key={face ? cardArtURL(face) : "back"} type="button" className={`table-card ${face && card.land ? "land" : ""} ${face ? "" : "card-back"}`}
       data-card-id={card.id} data-choice-id={choiceId} data-attack-state={attack?.state} data-actionable={Boolean(actionable)} data-tapped={Boolean(card.tapped)}
-      aria-label={name} aria-description={[declaration, card.copy && "Copy", card.summoningSick && "Summoning sickness", attack?.label ? `${attack.state === "blocking" ? "Blocking" : "Assigned to"} ${attack.label}` : attack?.state === "target" && "Legal combat target"].filter(Boolean).join(". ") || undefined}
+      aria-label={name} aria-description={[declaration, loyalty !== undefined && `Loyalty ${loyalty}`, card.copy && "Copy", card.summoningSick && "Summoning sickness", attack?.label ? `${attack.state === "blocking" ? "Blocking" : "Assigned to"} ${attack.label}` : attack?.state === "target" && "Legal combat target"].filter(Boolean).join(". ") || undefined}
       aria-pressed={choiceId ? Boolean(selected) : selected || undefined}
       aria-disabled={!activate && !drag || undefined} tabIndex={!activate && !drag ? -1 : undefined}
       onClick={activate} {...drag}
@@ -69,7 +73,10 @@ function TableCard({ card, actionable, selected, activate, drag, dragging, inspe
       onFocus={(event) => { if (event.currentTarget.matches(":focus-visible")) hover(face, event.currentTarget); }}
       onBlur={() => hover()} onContextMenu={inspect && ((event) => { event.preventDefault(); inspect(); })}>
       <CardSurface card={card} {...surfaceProps(external, !actionable)}>
-        {!inZoneViewer && card.power !== undefined && <b className="pt">{card.power}/{card.toughness}</b>}
+        {!inZoneViewer && (card.power !== undefined || loyalty !== undefined) && <span className="permanent-totals">
+          {card.power !== undefined && <b className="pt">{card.power}/{card.toughness}</b>}
+          {loyalty !== undefined && <b className="loyalty-badge" title={`Loyalty ${loyalty}`} data-loyalty={loyalty}>{loyalty}</b>}
+        </span>}
         {attack?.state === "blocking" ? <span className="combat-tag">Blocking {attack.label}</span> : attack?.state === "attacking" ? <span className="combat-tag">→ {attack.label}</span>
           : card.attacking && <span className="combat-tag">Attacking</span>}
         {Boolean(card.blocking?.length) && <span className="combat-tag">Blocking</span>}
@@ -199,11 +206,12 @@ export function Board({ game, seat, prompt, locked, rejectedAutomation = false, 
   const opponent = game.players.find((player) => player.seat !== seat);
   const allPermanents = useMemo(() => game.zones.filter(zone => zone.zone === "battlefield").flatMap(zone => zone.cards ?? []), [game.zones]);
   const selecting = Boolean(!game.gameOver && decision?.supported &&
-    (decision.targets?.length || decision.combatSources?.length ||
-      ["chooseCards", "chooseBoardTargets", "mulliganPutBack", "chooseAttackers", "chooseBlockers",
+    (decision.targets?.length || decision.combatSources?.length || isManaChoice(decision) ||
+      ["chooseCards", "chooseBoardTargets", "mulliganPutBack", "chooseAttackers", "chooseBlockers", "payManaCost",
         "chooseDamageAssignmentOrder", "chooseCombatDamageAssignment"].includes(decision.kind)));
   const field = useBattlefieldLayout(scope, JSON.stringify(spectating ? ["spectator"] : ["seat", owner?.name]),
     allPermanents, game.cardMoves, selecting, !decision && !!game.promptFollows && !game.gameOver, game.gameOver);
+  const fit = useBattlefieldFit(field, opponent?.seat, seat, scope, decision?.kind === "chooseAttackers");
   const attackPrompt = !game.gameOver && decision?.supported && decision.kind === "chooseAttackers" ? decision : undefined;
   const attacks = useAttackDeclaration(attackPrompt, opponent?.seat);
   useEffect(() => {
@@ -349,7 +357,7 @@ export function Board({ game, seat, prompt, locked, rejectedAutomation = false, 
         else inspect?.();
       };
     const actionable = !locked && !view.exiting && Boolean(external ? play.length : choose || combat?.activate || options.length);
-    return <TableCard key={card.id} card={card} actionable={actionable} choiceId={id} attack={combat} inZoneViewer={viewer} external={external}
+    return <TableCard key={card.id} card={card} actionable={actionable} choiceId={id} attack={combat} inZoneViewer={viewer} battlefield={zone === "battlefield" && !viewer && !external} external={external}
       selected={combat?.state === "choosing" || combat?.state === "attacking" || combat?.state === "blocking" ||
         combat?.state === "defending" || selected || cardCandidate?.selected || (!external && decision?.targets.some((t) => t.objectId === card.id && t.selected))}
       activate={activate} inspect={inspect} hover={inArc ? noHover : hoverCard} style={view.style}
@@ -387,14 +395,27 @@ export function Board({ game, seat, prompt, locked, rejectedAutomation = false, 
       }} />;
   };
   const showPermanent = (card: Card) => showCard(card, "battlefield");
+  const combatTarget = attacks.choosing ?? blocks.source;
+  const choiceKey = JSON.stringify([decision?.promptId, combatTarget?.responseId]);
+  const fieldChoices = new Set<string>(boardChoice?.candidates.keys());
+  for (const target of decision?.targets ?? []) if (target.objectId) fieldChoices.add(target.objectId);
+  for (const target of decision?.combatTargets ?? []) {
+    if (target.objectId && combatTarget?.validTargetIds.includes(target.responseId)) fieldChoices.add(target.objectId);
+  }
+  const selectedPermanent = (id: string) => {
+    const key = boardChoice?.candidates.get(id) ?? decision?.targets.find(t => t.objectId === id)?.responseId;
+    const combat = attackPrompt ? attacks.cardControl(id) : blockPrompt ? blocks.cardControl(id) : undefined;
+    return Boolean(key && (targetIds.includes(key) || boardChoice?.selected.has(key)) ||
+      combat?.state === "blocking" || combat?.state === "attacking" || combat?.state === "choosing");
+  };
   const turnLabel = game.gameOver ? "Game over" : myTurn && !spectating ? "Your turn"
     : `${(myTurn ? owner : opponent).name}'s turn`;
   const priorityOptions = priority ? decision.options.filter((option) =>
     undoAction(option) || !option.cardId && option.kind !== "pass" && option.responseId !== "$pass-stack") : [];
 
   return <main ref={boardRef} className="duel" {...cardDrag.clickGuard}>
-    <section className="table" aria-label="Duel table" data-drag-active={Boolean(activeDrag && playOptions(activeDrag).length)}
-      style={{ "--stack-overlap-count": Math.max(0, stack.length - 1) } as CSSProperties}>
+    <section ref={fit.table} className="table" aria-label="Duel table" data-drag-active={Boolean(activeDrag && playOptions(activeDrag).length)}
+      style={{ ...fit.style, "--stack-overlap-count": Math.max(0, stack.length - 1) } as CSSProperties}>
       <div className="player-info opponent-info">{showPlayer(opponent, false)}</div>
       <section data-motion-zone="hand" data-seat={opponent.seat} className="hand opponent-hand revealed-hand"
         aria-label={`${spectating ? opponent.name + "'s" : "Opponent"} hand, ${opponentHandCount} cards`}>
@@ -417,7 +438,7 @@ export function Board({ game, seat, prompt, locked, rejectedAutomation = false, 
         </details>}
       </aside>
       <section className="battlefield away" data-motion-zone="battlefield" data-seat={opponent.seat} aria-label={spectating ? `${opponent.name}'s battlefield` : "Opponent battlefield"}>
-        <BattlefieldRows field={field} seat={opponent.seat} players={game.players} away renderCard={showPermanent} />
+        <BattlefieldRows key={scope + ":away"} field={field} seat={opponent.seat} sheet={fit.sheets[0]} players={game.players} selected={selectedPermanent} choices={fieldChoices} choiceKey={choiceKey} renderCard={showPermanent} />
       </section>
       <div className="center-line">
         <span className="waiting" role="status" data-decision={Boolean(decision && !locked)}>{
@@ -429,7 +450,7 @@ export function Board({ game, seat, prompt, locked, rejectedAutomation = false, 
         }</span>
       </div>
       <section className="battlefield home" data-motion-zone="battlefield" data-seat={seat} aria-label={spectating ? `${owner.name}'s battlefield` : "Your battlefield"}>
-        <BattlefieldRows field={field} seat={seat} players={game.players} renderCard={showPermanent} />
+        <BattlefieldRows key={scope + ":home"} field={field} seat={seat} sheet={fit.sheets[1]} players={game.players} selected={selectedPermanent} choices={fieldChoices} choiceKey={choiceKey} renderCard={showPermanent} />
       </section>
       <div className="player-info own-info">{showPlayer(owner, true)}
         <div className="mana-pool" aria-label="Mana pool"><small>Mana pool</small>

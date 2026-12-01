@@ -32,7 +32,6 @@ export async function checkBattlefieldLayout({ seats, watch, until, button, zone
             assert.equal(await host.locator(".table-card").count(), 2);
           }
           assert(tapped && mine.find(c => c.id === tapSource)?.tapped);
-          assert.deepEqual(await resourcePositions(peer), positions);
           if (screenshotDir) await peer.page.screenshot({ path: join(screenshotDir, "battlefield-attached.png") });
           assert.deepEqual([...seats, watch].flatMap(p => p.errors), []);
           console.log("PASS real Forge three battlefield rows, stable resource slots after tap, equipping targets, both seats and spectator");
@@ -71,7 +70,10 @@ export async function checkBattlefieldLayout({ seats, watch, until, button, zone
               }
               await active(peer, field(peer), "Plains").click();
               tapped = true;
-            } else await active(peer, field(peer), "Bone Saw").click();
+            } else {
+              assert.deepEqual(await resourcePositions(peer), positions, "tapping a land keeps both resource positions stable");
+              await active(peer, field(peer), "Bone Saw").click();
+            }
             continue;
           }
         }
@@ -152,16 +154,28 @@ export async function checkChangingBattlefield({ seats, watch, until, button, zo
           }
           const viewport = peer.page.viewportSize();
           await peer.page.setViewportSize({ width: 390, height: 844 });
-          const row = group(peer, peer.seat, "creatures");
-          assert(await row.evaluate(e => e.scrollWidth > e.clientWidth), "dense mobile row scrolls");
-          for (const id of [...oldOrder, factoryId]) {
-            const card = row.locator(`[data-card-id="${id}"]`);
-            await card.scrollIntoViewIfNeeded();
-            assert(await card.evaluate(e => {
-              const r = e.getBoundingClientRect();
-              return e.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2));
-            }), "each token and the animated land have their own exposed hit target");
-          }
+          await peer.page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
+          const area = field(peer), reached = new Set();
+          const nextPage = area.getByRole("button", { name: "Next battlefield page" });
+          do {
+            assert(await area.evaluate(e => [e, ...e.querySelectorAll(".field-row")].every(node => {
+              const css = getComputedStyle(node);
+              return (!["auto", "scroll"].includes(css.overflowX) || node.scrollWidth <= node.clientWidth + 1)
+                && (!["auto", "scroll"].includes(css.overflowY) || node.scrollHeight <= node.clientHeight + 1);
+            })),
+            "dense mobile battlefields fit without scrolling");
+            const ids = await group(peer, peer.seat, "creatures").locator("[data-card-id]").evaluateAll(buttons =>
+              buttons.filter(button => {
+                const r = button.getBoundingClientRect();
+                return [0.1, 0.35, 0.65, 0.9].some(x => [0.1, 0.35, 0.65, 0.9].some(y =>
+                  button.contains(document.elementFromPoint(r.x + r.width * x, r.y + r.height * y))));
+              }).map(button => button.dataset.cardId));
+            ids.forEach(id => reached.add(id));
+            if (!await nextPage.count() || !await nextPage.isEnabled()) break;
+            await nextPage.click();
+          } while (true);
+          assert.deepEqual(reached, new Set([...oldOrder, factoryId]),
+            "each token and the animated land have an exposed hit target without scrolling");
           await peer.page.setViewportSize(viewport);
           animated = true;
         }

@@ -25,14 +25,14 @@ const groups = ["creatures", "utility", "resources"];
 
 try {
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
-  let socket, mine = initial, away = other;
+  let socket, mine = initial, away = other, cardMoves = [];
   let promptId = 0, step = "main1";
   const errors = [], outbound = [];
   page.on("pageerror", error => errors.push(error.message));
   const send = (type, payload) => socket.send(JSON.stringify({ type, payload }));
   function snapshot() {
     const zones = [mine, away].map((cards, ownerSeat) => ({ ownerSeat, zone: "battlefield", count: cards.length, cards }));
-    send("rules.snapshot", { roomId, gameId, players, zones, turn: 4, step, activeSeat: 0, prioritySeat: 0, stack: [], gameOver: false });
+    send("rules.snapshot", { roomId, gameId, players, zones, cardMoves, turn: 4, step, activeSeat: 0, prioritySeat: 0, stack: [], gameOver: false });
   }
   await page.route("**/assets/cards/index.json", route => route.fulfill({ json: { version: 1, names: {}, printings: {} } }));
   await page.route("**/card-art?**", route => route.fulfill({ status: 404, body: "" }));
@@ -65,10 +65,11 @@ try {
   assert.deepEqual(await ids("resources"), ["stone", "land"]);
   await piece("aura").getByText("Bob", { exact: true }).waitFor();
   assert.equal(await piece("aura").getAttribute("data-attached-to"), "host");
-  const bounds = await home.locator(".field-row").evaluateAll(items => items.map(e => {
-    const r = e.getBoundingClientRect(); return [r.top, r.bottom];
-  }));
-  assert(bounds.every(([top], i) => !i || top >= bounds[i - 1][1]), "battlefield rows must retain separate hit targets");
+  assert(await home.locator(".table-card").evaluateAll(buttons => buttons.every(button => {
+    const r = button.getBoundingClientRect();
+    return [0.2, 0.5, 0.8].some(x => [0.2, 0.5, 0.8].some(y =>
+      button.contains(document.elementFromPoint(r.x + r.width * x, r.y + r.height * y))));
+  })), "each permanent has its own pointer target even when groups share a row");
   const landmarks = await Promise.all(["host", "utility", "land"].map(position));
   mine = initial.toReversed().map(c => c.id === "stone" ? { ...c, tapped: true }
     : c.id === "host" ? { ...c, attacking: true, counters: [{ name: "+1/+1", value: 1 }] } : c);
@@ -124,11 +125,16 @@ try {
     title: "Choose targets", minSelections: 1, maxSelections: 2, choices: [], options: [], cards: [], contextCards: [],
     targets: [{ kind: "card", objectId: "land", responseId: "island" }, { kind: "player", seat: 1, responseId: "opponent" }] });
   const island = piece("land").locator("button[data-actionable=true]");
+  const nextPage = home.getByRole("button", { name: "Next battlefield page" });
+  await page.getByRole("status", { name: "Battlefield choice" }).waitFor();
+  while (!await island.count() && await nextPage.count() && await nextPage.isEnabled()) await nextPage.click();
   await island.click();
   const cardRect = await island.boundingBox(), fieldRect = await home.boundingBox();
   assert(cardRect.width >= 60 && cardRect.y >= fieldRect.y && cardRect.y + cardRect.height <= fieldRect.y + fieldRect.height + 1,
-    "the complete selected permanent fits in the scrolled mobile battlefield");
-  assert(await home.evaluate(e => e.scrollTop > 0), "the bottom resource row scrolls into reach");
+    "the complete selected permanent fits in the mobile battlefield");
+  const overflow = await home.evaluate(e => ({ x: e.scrollLeft, y: e.scrollTop, excessHeight: e.scrollHeight - e.clientHeight }));
+  assert(overflow.x === 0 && overflow.y === 0 && overflow.excessHeight <= 1,
+    "selecting the bottom resource row does not require battlefield scrolling: " + JSON.stringify(overflow));
   await page.getByRole("button", { name: "Target Bob" }).click();
   await page.getByRole("button", { name: "Confirm", exact: true }).click({ trial: true });
   send("rules.prompt", { roomId, gameId, promptId, pending: false });
@@ -141,6 +147,43 @@ try {
   await piece("hidden").waitFor({ state: "detached" });
   assert(await home.evaluate(e => e.scrollHeight <= e.clientHeight + 1),
     "two developed rows fit beside an empty opposing battlefield");
+
+  // A physical ID survives exile and return. Even across two objects returning
+  // at once, each old footprint stays still and the new card is clickable once.
+  mine = [land, utility, host];
+  away = [aura];
+  snapshot();
+  await home.locator('[data-object="aura"][data-attached-to="host"]').waitFor();
+  send("rules.prompt", { roomId, gameId, promptId: ++promptId, kind: "chooseBoardTargets", pending: true, supported: true,
+    title: "Choose permanents", minSelections: 0, maxSelections: 3, choices: [], options: [], cards: [], contextCards: [],
+    orderItems: [], scryDestinations: [], combatSources: [], combatTargets: [], damageTargets: [],
+    targets: [land, utility, aura].map(c => ({ kind: "card", objectId: c.id, responseId: c.id })) });
+  await page.getByRole("status", { name: "Battlefield choice" }).waitFor();
+  const beforeBlink = await Promise.all([land, utility, host, aura].map(c => position(c.id)));
+  const move = (id, c, from, to, seat) => ({ id, from: { zone: from, seat: 0, objectId: c.id }, to: { zone: to, seat, objectId: c.id } });
+  mine = [host];
+  cardMoves = [move(1, land, "battlefield", "exile", 0), move(2, utility, "battlefield", "exile", 0)];
+  snapshot();
+  await piece("land").waitFor({ state: "detached" });
+  await piece("utility").waitFor({ state: "detached" });
+  mine = [host, utility];
+  away = [aura, { ...land, controllerSeat: 1 }];
+  cardMoves = [...cardMoves, move(3, land, "exile", "battlefield", 1), move(4, utility, "exile", "battlefield", 0)];
+  snapshot();
+  await page.locator('.battlefield.away [data-object="land"]').waitFor();
+  await home.locator('[data-object="utility"]').waitFor();
+  for (const c of [land, utility, aura]) {
+    assert.equal(await piece(c.id).count(), 1, c.id + " has exactly one selectable battlefield position");
+    await piece(c.id).locator("button").click({ trial: true });
+  }
+  assert.notDeepEqual(await position("utility"), beforeBlink[1], "same-seat reentry gets a new position");
+  assert.deepEqual(await Promise.all([host, aura].map(c => position(c.id))), beforeBlink.slice(2));
+  const emptyPositions = await home.locator('.field-piece[aria-hidden="true"]').evaluateAll(entries => entries.map(e => {
+    const r = e.getBoundingClientRect(); return [r.x, r.y, r.width, r.height];
+  }));
+  for (const original of beforeBlink.slice(0, 2)) {
+    assert(emptyPositions.some(position => position.every((n, i) => n === original[i])), "each old footprint stayed empty");
+  }
   assert(!outbound.includes("rules.respond"));
   assert.deepEqual(errors, []);
   console.log("PASS mirrored battlefield groups, real attachment IDs, stable tapping and selection geometry, scoped layout controls, mobile width");
