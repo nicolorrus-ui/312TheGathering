@@ -4,6 +4,7 @@
 package server
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"testing"
@@ -15,6 +16,7 @@ import (
 func rewindCommand(t *testing.T, h *Handler, s *Session, req protocol.RulesRewind) {
 	t.Helper()
 	env, _ := protocol.NewEnvelope(protocol.TypeRulesRewind, req)
+	env.ID = "rewind-command"
 	if err := h.handleRulesRewind(s, env); err != nil {
 		t.Fatal(err)
 	}
@@ -81,6 +83,28 @@ func verifyForgeRewindBranch(t *testing.T, h *Handler, r *room.Room, members []*
 	rewindCommand(t, h, members[0], command)
 	if j.pending == nil {
 		t.Fatal("no pending proposal")
+	}
+	for seat, member := range members {
+		matched := false
+		for len(member.Send) > 0 {
+			var envelope protocol.Envelope
+			if err := json.Unmarshal(<-member.Send, &envelope); err != nil {
+				t.Fatal(err)
+			}
+			if envelope.Type == protocol.TypeRulesRewindStatus {
+				expected := ""
+				if seat == 0 {
+					expected = "rewind-command"
+				}
+				if envelope.ID != expected {
+					t.Fatal("rewind acknowledgement routed with the wrong command ID")
+				}
+				matched = true
+			}
+		}
+		if !matched {
+			t.Fatal("missing seated rewind status")
+		}
 	}
 	vote := protocol.RulesRewind{GameID: old.gameID, RequestID: j.pending.RequestID, Action: "accept"}
 	rewindCommand(t, h, members[0], vote)

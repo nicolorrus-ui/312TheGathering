@@ -135,6 +135,7 @@ try {
   show(triggers);
   await assertManual();
   await page.setViewportSize({ width: 390, height: 844 });
+  await panel.getByRole("button", { name: "Minimize", exact: true }).click();
   await toggleSettings();
   const bounds = await settings.locator(".log-content").boundingBox();
   assert.ok(bounds && bounds.x >= 0 && bounds.x + bounds.width <= 390, "small-screen settings fit");

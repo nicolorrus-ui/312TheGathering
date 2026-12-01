@@ -17,20 +17,23 @@ func (h *Handler) sendRewindStatus(sess *Session, id string, status protocol.Rul
 	h.send(sess, env)
 }
 
-func (h *Handler) broadcastRewindStatus(r *room.Room, status protocol.RulesRewindStatus) {
+func (h *Handler) broadcastRewindStatus(r *room.Room, status protocol.RulesRewindStatus, caller *Session, commandID string) {
+	if caller != nil {
+		h.sendRewindStatus(caller, commandID, status)
+	}
 	targets, _ := h.hub.RulesPlayerTargets(r)
 	for id := range targets {
-		if player := h.sessionByConn(id); player != nil {
+		if player := h.sessionByConn(id); player != nil && player != caller {
 			h.sendRewindStatus(player, "", status)
 		}
 	}
 }
 
-func (h *Handler) finishRewindRequest(r *room.Room, journal *forgeRewindJournal, status string) {
+func (h *Handler) finishRewindRequest(r *room.Room, journal *forgeRewindJournal, status string, caller *Session, commandID string) {
 	result := *journal.pending
 	result.Status = status
 	journal.pending = nil
-	h.broadcastRewindStatus(r, result)
+	h.broadcastRewindStatus(r, result, caller, commandID)
 }
 
 func (h *Handler) handleRulesRewind(sess *Session, env protocol.Envelope) error {
@@ -78,7 +81,7 @@ func (h *Handler) handleRulesRewind(sess *Session, env protocol.Envelope) error 
 		}
 		j.pending = &protocol.RulesRewindStatus{RoomID: r.ID, GameID: game.gameID, Status: "pending",
 			PointID: point, Operation: target + 1, RequestID: forgehost.NewID(), RequesterSeat: seat}
-		h.broadcastRewindStatus(r, *j.pending)
+		h.broadcastRewindStatus(r, *j.pending, sess, env.ID)
 		return nil
 	}
 	p := j.pending
@@ -88,18 +91,18 @@ func (h *Handler) handleRulesRewind(sess *Session, env protocol.Envelope) error 
 	}
 	switch {
 	case request.Action == "decline" && seat != p.RequesterSeat:
-		h.finishRewindRequest(r, j, "declined")
+		h.finishRewindRequest(r, j, "declined", sess, env.ID)
 	case request.Action == "cancel" && seat == p.RequesterSeat:
-		h.finishRewindRequest(r, j, "cancelled")
+		h.finishRewindRequest(r, j, "cancelled", sess, env.ID)
 	case request.Action == "accept" && seat != p.RequesterSeat:
 		target := j.target(p.PointID)
 		if target < 0 || !h.pauseActionClockLocked(r) {
-			h.finishRewindRequest(r, j, "expired")
+			h.finishRewindRequest(r, j, "expired", sess, env.ID)
 			return nil
 		}
 		err := h.restoreForgeDecision(r, game, target)
 		if err != nil {
-			h.finishRewindRequest(r, j, "failed")
+			h.finishRewindRequest(r, j, "failed", nil, "")
 			h.refreshForgeActionClock(r)
 			message := "Could not verify the earlier decision; the original game continues"
 			if errors.Is(err, errForgeCapacity) {
@@ -108,7 +111,7 @@ func (h *Handler) handleRulesRewind(sess *Session, env protocol.Envelope) error 
 			h.sendError(sess, env.ID, protocol.ErrRulesActionRejected, message)
 			return nil
 		}
-		h.finishRewindRequest(r, j, "restored")
+		h.finishRewindRequest(r, j, "restored", sess, env.ID)
 		h.fanoutRulesTable(r)
 		h.fanoutRulesMetadata(r)
 	default:

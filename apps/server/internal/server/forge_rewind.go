@@ -99,7 +99,7 @@ func (h *Handler) submitRewindableAction(ctx context.Context, r *room.Room, game
 		return err
 	}
 	if j.pending != nil {
-		h.finishRewindRequest(r, j, "expired")
+		h.finishRewindRequest(r, j, "expired", nil, "")
 	}
 	j.record(actor, input, digest)
 	return nil

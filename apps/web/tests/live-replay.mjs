@@ -10,6 +10,7 @@ const browser = await chromium.launch({ executablePath: process.env.CHROMIUM ?? 
 const names = ["Replay host", "Replay guest"];
 const errors = [];
 const prompts = new Map();
+const snapshots = new Map();
 const testPages = [];
 try {
   const pages = await Promise.all(names.map(async (name) => {
@@ -18,6 +19,7 @@ try {
     page.on("websocket", (socket) => socket.on("framereceived", ({ payload }) => {
       const envelope = JSON.parse(payload);
       if (envelope.type === "error") console.error(name, envelope.payload.code, envelope.payload.message);
+      if (envelope.type === "rules.snapshot") snapshots.set(page, envelope.payload);
       if (envelope.type === "rules.prompt") {
         if (envelope.payload.pending) prompts.set(page, envelope.payload);
         else prompts.delete(page);
@@ -50,6 +52,7 @@ try {
   await host.getByRole("button", { name: "Ready", exact: true }).click({ timeout: 120000 });
   // The roll, play/draw and other pregame choices can precede the first mulligan.
   let kept = false;
+  let keepSeat, keepOperation;
   const answered = new Set();
   const deadline = Date.now() + 90000;
   while (!kept && Date.now() < deadline) {
@@ -57,6 +60,10 @@ try {
       const key = `${pages.indexOf(page)}:${prompt.promptId}`;
       if (answered.has(key)) continue;
       const button = (label) => page.getByRole("button", { name: label, exact: true }).last();
+      if (prompt.kind === "mulligan") {
+        keepSeat = page;
+        keepOperation = snapshots.get(page)?.rewindOperation;
+      }
       console.log("Forge prompt:", prompt.kind, prompt.title);
       if (prompt.kind === "chooseFromSelection") {
         await page.locator(".decision .choices button").first().click();
@@ -73,6 +80,18 @@ try {
     await new Promise((resolve) => setTimeout(resolve, 100));
   }
   assert.ok(kept, "Reached a keep-hand decision");
+  if (process.env.CLUB_TEST_REWIND === "1") {
+    assert.ok(keepOperation > 0);
+    await host.getByRole("button", { name: "Rewind", exact: true }).click();
+    await host.getByLabel("Operation to return to", { exact: true }).fill(String(keepOperation));
+    await host.getByRole("button", { name: "Request rewind" }).click();
+    await guest.getByRole("button", { name: "Accept rewind" }).click();
+    await host.getByText("Rewind restored.").waitFor({ timeout: 180000 });
+    await host.getByRole("button", { name: "Close", exact: true }).click();
+    await keepSeat.getByRole("button", { name: "Keep hand", exact: true }).waitFor();
+    assert.equal(snapshots.get(keepSeat)?.rewindRequiresInput, true);
+    await keepSeat.getByRole("button", { name: "Keep hand", exact: true }).click();
+  }
   await host.getByRole("button", { name: "Concede game", exact: true }).click();
   await host.getByRole("button", { name: "Match replays" }).click();
   await host.getByRole("button", { name: "Download and open" }).first().click();
@@ -92,6 +111,11 @@ try {
   assert.ok(!Object.hasOwn(doc.metadata, "token"));
   const operations = doc.frames.filter((f) => f.kind === "Operation");
   assert.ok(operations.some((f) => /keep/i.test(f.text)), "Accepted keep-hand operation is recorded");
+  if (process.env.CLUB_TEST_REWIND === "1") {
+    const mark = doc.frames.findIndex(f => f.kind === "Rewind");
+    assert.ok(mark > 0 && operations.filter(f => /keep/i.test(f.text)).length === 2);
+    assert.deepEqual(doc.frames[mark].snapshot.zones, operations.find(f => /keep/i.test(f.text)).snapshot.zones);
+  }
   await host.getByRole("button", { name: "Back to replays" }).click();
   await host.getByLabel("Open .hpr file").setInputFiles(path);
   await host.getByText("Event history", { exact: true }).click();
