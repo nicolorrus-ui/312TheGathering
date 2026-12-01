@@ -137,7 +137,9 @@ captured frames; gaps are marked and are never filled with guesses.
 
 A server-hosted, two-human Forge game offers decision points while it holds
 a verified local journal. Either player can request an earlier decision in
-the same game; the other must accept. Normal play can expire the request.
+the same game; the other must accept. Operation numbers start at one in each
+game. They include delegated passes, and remain selectable after reconnect.
+Continuing play expires a pending request.
 The server reserves one additional Forge slot, replays the original decks,
 seed and accepted inputs in a fresh engine, and checks private state and the
 pending prompt at every replayed boundary. Configure at least two simultaneous

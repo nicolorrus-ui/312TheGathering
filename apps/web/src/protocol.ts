@@ -27,7 +27,7 @@ export type CardMove = { id: number; castId?: string; from: MoveEndpoint; to: Mo
 export type PendingCast = { id: string; controllerSeat: number; from: MoveEndpoint; identity: Identity };
 export type StackObject = { id: string; copy?: boolean; castId?: string; sourceId?: string; identity: Identity; text: string; controllerSeat: number };
 export type Snapshot = {
-  rewindPointId?: string;
+  rewindPointId?: string; rewindOperation?: number; rewindRequiresInput?: boolean;
   roomId: string; gameId: string; turn: number; step: string; activeSeat: number; prioritySeat: number;
   rawStep?: string; stepId?: number; phaseId?: number; phase?: string;
   players: Player[]; zones: Zone[]; stack: StackObject[]; gameOver: boolean; winnerSeat?: number;

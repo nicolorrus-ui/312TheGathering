@@ -6,6 +6,7 @@
     "requestId": "request-1",
     "pointId": "point-3",
     "status": "pending",
+    "operation": 3,
     "requesterSeat": 0
   }
 }

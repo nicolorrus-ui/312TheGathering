@@ -403,13 +403,12 @@ type RulesViewerNotice struct {
 	Text string `json:"text"`
 }
 
-// RulesGameSnapshot is a viewer-specific normalized projection. Raw Forge
-// payloads never cross the public protocol boundary.
 // RulesRewind identifies a decision point on the current game branch.
 type RulesRewind struct {
 	GameID    string `json:"gameId"`
 	Action    string `json:"action"`
 	PointID   string `json:"pointId,omitempty"`
+	Operation int    `json:"operation,omitempty"` // 1-based target, anchored to the current point
 	RequestID string `json:"requestId,omitempty"`
 }
 
@@ -418,31 +417,36 @@ type RulesRewindStatus struct {
 	GameID        string `json:"gameId"`
 	RequestID     string `json:"requestId"`
 	PointID       string `json:"pointId"`
+	Operation     int    `json:"operation,omitempty"`
 	Status        string `json:"status"`
 	RequesterSeat int    `json:"requesterSeat"`
 }
 
+// RulesGameSnapshot is a viewer-specific normalized projection. Raw Forge
+// payloads never cross the public protocol boundary.
 type RulesGameSnapshot struct {
-	RewindPointID string              `json:"rewindPointId,omitempty"`
-	Phase         string              `json:"phase,omitempty"`
-	StepID        int64               `json:"stepId,omitempty"`
-	PhaseID       int64               `json:"phaseId,omitempty"`
-	RawStep       string              `json:"rawStep,omitempty"`
-	RoomID        string              `json:"roomId"`
-	GameID        string              `json:"gameId"`
-	Turn          int                 `json:"turn"`
-	Step          string              `json:"step"`
-	ActiveSeat    int                 `json:"activeSeat"`
-	PrioritySeat  int                 `json:"prioritySeat"`
-	Players       []RulesPlayerState  `json:"players"`
-	Zones         []RulesZoneState    `json:"zones"`
-	Stack         []RulesStackObject  `json:"stack"`
-	PendingCast   *RulesPendingCast   `json:"pendingCast,omitempty"`
-	CardMoves     []RulesCardMove     `json:"cardMoves,omitempty"`
-	ViewerNotices []RulesViewerNotice `json:"viewerNotices,omitempty"`
-	GameOver      bool                `json:"gameOver"`
-	WinnerSeat    *int                `json:"winnerSeat,omitempty"`
-	PromptFollows bool                `json:"promptFollows,omitempty"`
+	RewindPointID       string              `json:"rewindPointId,omitempty"`
+	RewindOperation     int                 `json:"rewindOperation,omitempty"`
+	RewindRequiresInput bool                `json:"rewindRequiresInput,omitempty"`
+	Phase               string              `json:"phase,omitempty"`
+	StepID              int64               `json:"stepId,omitempty"`
+	PhaseID             int64               `json:"phaseId,omitempty"`
+	RawStep             string              `json:"rawStep,omitempty"`
+	RoomID              string              `json:"roomId"`
+	GameID              string              `json:"gameId"`
+	Turn                int                 `json:"turn"`
+	Step                string              `json:"step"`
+	ActiveSeat          int                 `json:"activeSeat"`
+	PrioritySeat        int                 `json:"prioritySeat"`
+	Players             []RulesPlayerState  `json:"players"`
+	Zones               []RulesZoneState    `json:"zones"`
+	Stack               []RulesStackObject  `json:"stack"`
+	PendingCast         *RulesPendingCast   `json:"pendingCast,omitempty"`
+	CardMoves           []RulesCardMove     `json:"cardMoves,omitempty"`
+	ViewerNotices       []RulesViewerNotice `json:"viewerNotices,omitempty"`
+	GameOver            bool                `json:"gameOver"`
+	WinnerSeat          *int                `json:"winnerSeat,omitempty"`
+	PromptFollows       bool                `json:"promptFollows,omitempty"`
 
 	ExternalPlayables []RulesExternalPlayable `json:"externalPlayables,omitempty"`
 	// Entries that left the stack during delegated passes in this publication.

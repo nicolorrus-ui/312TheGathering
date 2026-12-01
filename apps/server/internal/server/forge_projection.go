@@ -110,8 +110,10 @@ func (h *Handler) rulesProjectionsWithStack(r *room.Room, history *delegatedStac
 		if err != nil {
 			return nil, err
 		}
-		if !snapshot.GameOver && len(view.IntegrityHash) == 64 && game.rewind != nil {
+		if !snapshot.GameOver && len(view.IntegrityHash) == 64 && game.rewind != nil && game.rewind.point != "" {
 			snapshot.RewindPointID = game.rewind.point
+			snapshot.RewindOperation = len(game.rewind.actions) + 1
+			snapshot.RewindRequiresInput = game.rewind.requiresInput
 		}
 		ownerSnapshots[seat] = snapshot
 		snapshot.TransientStack = history.departed(viewer, snapshot)

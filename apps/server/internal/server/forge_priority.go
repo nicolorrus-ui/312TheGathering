@@ -117,6 +117,9 @@ func (h *Handler) hasDelegatedPriority(roomID string) bool {
 // caller holds opMu, before collecting any snapshots or terminal result.
 // Read-only reconnects and receipt replays preserve the published position.
 func (h *Handler) advanceRulesPriority(r *room.Room, game forgeRoomGame, history *delegatedStackHistory) error {
+	if game.rewind != nil && game.rewind.requiresInput {
+		return nil
+	}
 	if !h.hasDelegatedPriority(r.ID) {
 		// No seat asked the hub to pass priority. The caller will still
 		// project the authoritative state and next prompt.

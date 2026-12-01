@@ -349,6 +349,8 @@
       "goType": "RulesGameSnapshot",
       "fields": [
         {"name": "rewindPointId", "type": "string", "required": false},
+        {"name": "rewindOperation", "type": "integer", "required": false},
+        {"name": "rewindRequiresInput", "type": "boolean", "required": false},
         {"name": "rawStep", "type": "string", "required": false},
         {"name": "phase", "type": "string", "required": false},
         {"name": "stepId", "type": "integer", "required": false, "goType": "int64"},
@@ -472,6 +474,7 @@
         {"name": "gameId", "type": "string", "required": true},
         {"name": "action", "type": "string", "required": true},
         {"name": "pointId", "type": "string", "required": false},
+        {"name": "operation", "type": "integer", "required": false},
         {"name": "requestId", "type": "string", "required": false}
       ]
     },
@@ -485,6 +488,7 @@
         {"name": "requestId", "type": "string", "required": true},
         {"name": "pointId", "type": "string", "required": true},
         {"name": "status", "type": "string", "required": true},
+        {"name": "operation", "type": "integer", "required": false},
         {"name": "requesterSeat", "type": "integer", "required": true}
       ]
     },

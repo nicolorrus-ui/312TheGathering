@@ -96,7 +96,16 @@ func verifyForgeRewindBranch(t *testing.T, h *Handler, r *room.Room, members []*
 		t.Fatal("verification failure disturbed original")
 	}
 	j.actions[1].digest = originalDigest
+	command.Operation = 2
 	rewindCommand(t, h, members[0], command)
+	if j.pending != nil {
+		t.Fatal("numbered request accepted a stale branch anchor")
+	}
+	command.PointID = j.point
+	rewindCommand(t, h, members[0], command)
+	if j.pending == nil || j.pending.PointID != target || j.pending.Operation != 2 {
+		t.Fatal("numbered rewind did not select the correct original operation")
+	}
 	vote.RequestID = j.pending.RequestID
 	rewindCommand(t, h, members[1], vote)
 	next, ok := h.forgeGame(r.ID)
@@ -108,17 +117,27 @@ func verifyForgeRewindBranch(t *testing.T, h *Handler, r *room.Room, members []*
 	if err != nil || view == nil || next.promptState.matches(priorPrompt, view.PromptID) {
 		t.Fatal("restored prompt accepted old public ID")
 	}
+	projections, err := h.rulesProjections(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var position protocol.RulesGameSnapshot
+	resumed := projections[members[0].ConnectionID]
+	if err := resumed.DecodePayload(&position); err != nil || position.RewindOperation != 2 || !position.RewindRequiresInput {
+		t.Fatal("a reconnecting player cannot take manual control of the restored operation")
+	}
 	rewindCommand(t, h, members[1], vote)
 	if current, _ := h.forgeGame(r.ID); current.client != next.client {
 		t.Fatal("duplicate approval forked a second game")
 	}
 	command.PointID = start
+	command.Operation = 0
 	rewindCommand(t, h, members[1], command)
 	if j.pending == nil {
 		t.Fatal("could not propose after switching branches")
 	}
 	advanceRewindTest(t, h, r, members)
-	if j.pending != nil || j.point == abandoned {
+	if j.pending != nil || j.point == abandoned || j.requiresInput {
 		t.Fatal("continuing play retained stale consent or recycled a discarded point")
 	}
 }

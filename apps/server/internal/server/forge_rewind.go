@@ -20,12 +20,13 @@ import (
 // game mutations and live projections. Each entry identifies the decision
 // immediately BEFORE its action. The unconsumed live point is never a target.
 type forgeRewindJournal struct {
-	start     forge.StartGameRequest
-	seatOrder []int
-	actions   []rewindAction
-	bytes     int
-	point     string
-	pending   *protocol.RulesRewindStatus
+	start         forge.StartGameRequest
+	seatOrder     []int
+	actions       []rewindAction
+	bytes         int
+	point         string
+	requiresInput bool
+	pending       *protocol.RulesRewindStatus
 }
 
 type rewindAction struct {
@@ -61,10 +62,12 @@ func (j *forgeRewindJournal) record(actor int, input json.RawMessage, digest str
 	j.actions = append(j.actions, action)
 	j.bytes += action.size()
 	j.point = forgehost.NewID()
+	j.requiresInput = false
 }
 
 func (j *forgeRewindJournal) branch(target int) {
 	j.point = j.actions[target].point
+	j.requiresInput = true
 	for _, a := range j.actions[target:] {
 		j.bytes -= a.size()
 	}

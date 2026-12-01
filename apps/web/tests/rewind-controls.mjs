@@ -12,7 +12,7 @@ try {
   let socket;
   page.on("pageerror", e => errors.push(e.message));
   const emit = (type, payload) => socket.send(JSON.stringify({ type, payload }));
-  const show = id => emit("rules.snapshot", { roomId, gameId, rewindPointId: id, turn: 1, step: "main1", activeSeat: 0,
+  const show = (id, operation) => emit("rules.snapshot", { roomId, gameId, rewindPointId: id, rewindOperation: operation, turn: 1, step: "main1", activeSeat: 0,
     prioritySeat: 1, stack: [], players, zones: [], gameOver: false });
   const status = (state, requesterSeat) => emit("rules.rewind_status", { roomId, gameId,
     status: state, requesterSeat, pointId: "point-a", requestId: "vote" });
@@ -51,6 +51,14 @@ try {
     { gameId, action: "cancel", requestId: "vote" },
     { gameId, action: "accept", requestId: "vote" },
   ]);
+  // A fresh client only has the current snapshot. The numbered request
+  // can still identify a decision passed automatically before it connected.
+  show("after-reconnect", 21);
+  const number = page.getByLabel("Operation to return to", { exact: true });
+  await number.fill("7");
+  await page.getByRole("button", { name: "Request rewind" }).click();
+  await page.getByRole("button", { name: "Cancel request" }).waitFor();
+  assert.deepEqual(commands.at(-1), { gameId, action: "request", pointId: "after-reconnect", operation: 7 });
   assert.deepEqual(errors, []);
   console.log("PASS select decision, cancel own request, approve opponent request, prune superseded branch");
 } finally { await browser.close(); }

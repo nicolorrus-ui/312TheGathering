@@ -63,12 +63,21 @@ func (h *Handler) handleRulesRewind(sess *Session, env protocol.Envelope) error 
 	}
 	j := game.rewind
 	if request.Action == "request" {
-		if request.RequestID != "" || len(request.PointID) != 64 || j.target(request.PointID) < 0 || j.pending != nil {
+		point := request.PointID
+		if request.Operation != 0 {
+			if point != j.point || request.Operation < 1 || request.Operation > len(j.actions) {
+				h.sendError(sess, env.ID, protocol.ErrRulesActionRejected, "Select an earlier operation on the current branch")
+				return nil
+			}
+			point = j.actions[request.Operation-1].point
+		}
+		target := j.target(point)
+		if request.RequestID != "" || target < 0 || j.pending != nil {
 			h.sendError(sess, env.ID, protocol.ErrRulesActionRejected, "Select an earlier decision on the current timeline with no request pending")
 			return nil
 		}
 		j.pending = &protocol.RulesRewindStatus{RoomID: r.ID, GameID: game.gameID, Status: "pending",
-			PointID: request.PointID, RequestID: forgehost.NewID(), RequesterSeat: seat}
+			PointID: point, Operation: target + 1, RequestID: forgehost.NewID(), RequesterSeat: seat}
 		h.broadcastRewindStatus(r, *j.pending)
 		return nil
 	}
