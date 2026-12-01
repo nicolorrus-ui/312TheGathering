@@ -9,9 +9,20 @@ const url = process.env.CLUB_TEST_URL ?? "http://127.0.0.1:57320";
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM ?? "/usr/bin/chromium", args: ["--no-sandbox"] });
 const names = ["Replay host", "Replay guest"];
 const errors = [];
+const prompts = new Map();
+const testPages = [];
 try {
   const pages = await Promise.all(names.map(async (name) => {
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    testPages.push(page);
+    page.on("websocket", (socket) => socket.on("framereceived", ({ payload }) => {
+      const envelope = JSON.parse(payload);
+      if (envelope.type === "error") console.error(name, envelope.payload.code, envelope.payload.message);
+      if (envelope.type === "rules.prompt") {
+        if (envelope.payload.pending) prompts.set(page, envelope.payload);
+        else prompts.delete(page);
+      }
+    }));
     page.on("pageerror", (e) => errors.push(e.message));
     page.on("dialog", (dialog) => dialog.accept());
     await page.route("**/card-art?**", (route) => route.abort());
@@ -37,13 +48,31 @@ try {
   }));
   await guest.getByRole("button", { name: "Ready", exact: true }).click({ timeout: 120000 });
   await host.getByRole("button", { name: "Ready", exact: true }).click({ timeout: 120000 });
-  const keep = await Promise.any(pages.map(async (p) => {
-    const button = p.getByRole("button", { name: "Keep hand", exact: true });
-    await button.waitFor({ timeout: 90000 });
-    return button;
-  }));
-  await keep.click();
-  await keep.waitFor({ state: "hidden" });
+  // The roll, play/draw and other pregame choices can precede the first mulligan.
+  let kept = false;
+  const answered = new Set();
+  const deadline = Date.now() + 90000;
+  while (!kept && Date.now() < deadline) {
+    for (const [page, prompt] of prompts) {
+      const key = `${pages.indexOf(page)}:${prompt.promptId}`;
+      if (answered.has(key)) continue;
+      const button = (label) => page.getByRole("button", { name: label, exact: true }).last();
+      console.log("Forge prompt:", prompt.kind, prompt.title);
+      if (prompt.kind === "chooseFromSelection") {
+        await page.locator(".decision .choices button").first().click();
+        await button("Confirm").click();
+      } else {
+        const label = prompt.kind === "mulligan" ? "Keep hand" :
+          prompt.kind === "chooseBoolean" ? prompt.choices[0].label : "Continue";
+        await button(label).click({ timeout: 8000 });
+      }
+      answered.add(key);
+      kept = prompt.kind === "mulligan";
+      break;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  assert.ok(kept, "Reached a keep-hand decision");
   await host.getByRole("button", { name: "Concede game", exact: true }).click();
   await host.getByRole("button", { name: "Match replays" }).click();
   await host.getByRole("button", { name: "Download and open" }).first().click();
@@ -71,4 +100,11 @@ try {
   await host.getByRole("button", { name: "Previous frame" }).click();
   assert.deepEqual(errors, []);
   console.log(`PASS real two-seat Forge match, ${doc.frames.length} frames, ${operations.length} accepted operations, .hpr export, reimport and step backward`);
+} catch (error) {
+  for (const page of testPages) {
+    const prompt = prompts.get(page);
+    console.error("Last decision", prompt?.kind, prompt?.title, "role alerts", await page.getByRole("alert").allTextContents());
+    console.error("Available buttons", (await page.getByRole("button").allTextContents()).slice(-28));
+  }
+  throw error;
 } finally { await browser.close(); }

@@ -27,20 +27,40 @@ function portable(input: ReplayMetadata): ReplayMetadata {
 }
 
 function validate(doc: ReplayDocument): ReplayDocument {
-  if (doc?.schemaVersion !== 1 || !doc.metadata?.finished || !hexId(doc.metadata.replayId)
-      || typeof doc.metadata.roomName !== "string" || !Array.isArray(doc.metadata.players)
-      || !doc.metadata.players.every((name) => typeof name === "string") || !Array.isArray(doc.frames) || !doc.frames.length || doc.frames.length > maxFrames)
+  if (doc?.schemaVersion !== 1 || doc.metadata?.finished !== true || !hexId(doc.metadata.replayId)
+      || !Array.isArray(doc.frames) || !doc.frames.length || doc.frames.length > maxFrames)
     throw new Error("Unsupported or unfinished Forge replay.");
   for (const [index, frame] of doc.frames.entries()) {
     const s = frame?.snapshot;
-    if (frame?.sequence !== index + 1 || typeof frame.kind !== "string" || typeof frame.text !== "string"
-        || !s?.gameId || !s.roomId || !Array.isArray(s.zones) || !Array.isArray(s.stack)
-        || s.players?.length !== 2 || !s.players.every((p) => typeof p?.name === "string" && Number.isInteger(p.seat))
+    if (frame?.sequence !== index + 1 || typeof s?.gameId !== "string" || !s.gameId
+        || typeof s.roomId !== "string" || !s.roomId || !Array.isArray(s.zones) || !Array.isArray(s.stack)
+        || !Array.isArray(s.players) || s.players.length !== 2 || !s.players.every((p) => p && typeof p === "object")
         || !s.zones.every((z) => Array.isArray(z?.cards) && z.cards.every((c) => typeof c?.id === "string"
           && (c.identity === undefined || typeof c.identity?.name === "string")))
-        || (frame.combat !== undefined && (!Array.isArray(frame.combat) || !frame.combat.every((r) => r && typeof r.sourceId === "string"))))
+        || (frame.combat != null && (!Array.isArray(frame.combat) || !frame.combat.every((r) => r && typeof r.sourceId === "string"))))
       throw new Error("The replay contains an invalid frame.");
+    // Early desktop v1 files omit display-only fields that Qt defaults on read.
+    frame.kind ??= "Event";
+    frame.text ??= frame.kind;
+    frame.gameNumber ??= 1;
+    s.turn ??= 0;
+    s.step ??= "";
+    for (const [seat, player] of s.players.entries()) {
+      player.seat ??= seat;
+      player.name ??= `Player ${player.seat + 1}`;
+      player.manaPool ??= [];
+      if (![0, 1].includes(player.seat) || typeof player.name !== "string" || !Array.isArray(player.manaPool))
+        throw new Error("The replay contains invalid player data.");
+    }
+    if (s.players[0].seat === s.players[1].seat || typeof frame.kind !== "string" || typeof frame.text !== "string"
+        || !Number.isInteger(frame.gameNumber) || !Number.isInteger(s.turn) || typeof s.step !== "string")
+      throw new Error("The replay contains invalid event data.");
   }
+  doc.metadata.roomName ??= "Forge match";
+  doc.metadata.players ??= doc.frames[0].snapshot.players.map((player) => player.name);
+  if (typeof doc.metadata.roomName !== "string" || !Array.isArray(doc.metadata.players)
+      || !doc.metadata.players.every((name) => typeof name === "string"))
+    throw new Error("The replay contains invalid match information.");
   return { schemaVersion: 1, metadata: portable(doc.metadata), frames: doc.frames };
 }
 

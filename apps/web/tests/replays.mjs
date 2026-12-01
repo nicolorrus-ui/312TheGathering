@@ -9,7 +9,12 @@ const [grant, pageData] = await Promise.all([fixture("forge-replay-grant"), fixt
 const first = pageData.frames[0];
 const second = { ...first, kind: "Operation", sequence: 2, text: "Cast Lightning Bolt.", elapsedMs: 1300 };
 const magic = Buffer.from("HEXPROOF-REPLAY-1\n");
-const document = { schemaVersion: 1, metadata: { ...grant }, frames: [first] };
+const oldFrame = structuredClone(first);
+delete oldFrame.text;
+delete oldFrame.snapshot.players[0].manaPool;
+const document = { schemaVersion: 1, metadata: { ...grant }, frames: [oldFrame] };
+delete document.metadata.roomName;
+delete document.metadata.players;
 delete document.metadata.token;
 const raw = Buffer.from(JSON.stringify(document));
 const size = Buffer.alloc(4);
@@ -46,6 +51,7 @@ try {
   await upload(legacy);
   await page.getByLabel("Forge replay", { exact: true }).waitFor();
   assert.ok(await page.getByRole("button", { name: "Next frame" }).isDisabled());
+  await page.getByRole("region", { name: "Alice's hand" }).waitFor();
   await page.getByRole("button", { name: "Back to replays" }).click();
   await page.getByRole("button", { name: "Back", exact: true }).click();
   await page.getByLabel("Player name").fill("Alice");
