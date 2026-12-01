@@ -7,7 +7,8 @@ implementation/release diaries are not current instructions.
 
 ## Native stack and authority
 
-- Qt 6/QML/C++20 client and Go WebSocket hub; no browser/Electron client.
+- The desktop client uses Qt 6/QML/C++20. The Club browser client and desktop
+  client use the same Go WebSocket hub.
   Manual tabletop remains the default interaction model. Forge enforcement is
   an explicit mode implemented by an external supervised JVM, not a home-grown
   card-rules reducer or embedded client engine.
@@ -99,6 +100,12 @@ Snapshot/prompt publication preserves deciding-player ownership, typed response
 IDs, reconstruction validation and hidden-information redaction. Replays and
 crash diagnostics follow their own bounded private-storage contracts. Forge AI
 and model opponents do not change the external engine's rules authority.
+
+Both clients read and write the same HPR v1 archive. It stores the observed
+board and accepted operations so a later reader needs no historical engine.
+Live rewind in a two-human server game uses the original seed and a private
+decision journal. After both players consent, a second Forge process verifies
+the requested position before the hub replaces the live game.
 
 See [rules engine](rules-engine.md), [runtime guide](../third_party/forge-runtime/README.md),
 [replays](forge-replays.md), [diagnostics](forge-crash-diagnostics-design.md)

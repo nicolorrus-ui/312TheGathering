@@ -1,7 +1,7 @@
 # 312TheGathering deployment
 
 The club build serves the React client and private 1v1 rooms from one Go
-process. A separate headless Forge JVM owns each live game. You can run the
+process. A headless Forge JVM owns each Forge game. The [manual tabletop](manual-zone-actions.md#club-manual-tabletop) runs in the Go room. You can run the
 same deployment on Linux x86-64 and ARM64.
 
 Club uses the November 27, 2026 Forge rules and edition files for both play
@@ -119,6 +119,14 @@ double-faced and Adventure cards use their front name. **Save deck** makes
 the deck available for room selection and tournament registration in this browser.
 
 ## Duel controls
+
+After a Forge match ends, either player can open **Match replays**, choose
+**Download and open**, and use **Export .hpr** to keep a local copy. **Open
+.hpr file** accepts files from both Club and the desktop client. The event
+history can show only player operations. During a two-human server game,
+**Rewind** lets either player select a previous decision for the other
+player to approve. The server needs a spare Forge slot to restore the game.
+See [Forge replays](forge-replays.md) for access and retention.
 
 Your hand fans out along the bottom of the table. Drag a card sideways to
 open a space between its neighbors, then release to keep that order. You can

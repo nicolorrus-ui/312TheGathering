@@ -1,7 +1,7 @@
 # Private visual Forge replays
 
 Forge adapter 17 records a read-only visual history of two-seat matches. The
-Qt player reuses the Forge table, displaying both hands, public zones, stack,
+Qt and Club browser players reuse their respective Forge tables, displaying both hands, public zones, stack,
 life, mana, counters and combat relationships. Playback never runs Java or
 re-executes actions, so changes to the rules engine cannot change an archived
 result. Card artwork continues to use the ordinary local catalog/cache.
@@ -105,3 +105,47 @@ Future improvements can introduce periodic keyframes plus state deltas after
 measuring real archive sizes, as well as bookmarks, searchable actions and an
 original-player perspective. They must retain the same whole-match gate and
 versioned offline snapshot semantics.
+
+## Operation playback and archive compatibility
+
+With native adapter 51, every validated response to a pending native player
+decision produces one `Operation` frame immediately before applying the
+choice. This includes passes (also when delegated), payments, selections,
+ordering, combat declarations and concessions. Failed validation and
+retransmission of an acknowledged request do not create another action.
+The actor is the deciding seat, which may differ from the active seat.
+Automatic rule events between responses retain their own frames. Private
+menus, the undisclosed library sequence and RNG state stay outside the
+portable archive. The Qt player can seek by operation; the browser timeline
+can filter operations and jump directly to their frames.
+
+In a best-of-three match, each accepted sideboard move, commander change,
+ready toggle and play/draw choice appears on the timeline between games.
+These entries show the last game board and the acting seat. Their captions
+preserve the privacy of the cards in each player's sideboard.
+
+The portable contract is HPR v1: a magic line, big-endian uncompressed size,
+and a zlib stream of versioned JSON containing normalized table snapshots.
+Opening a file needs a compatible HPR reader and no matching Forge install,
+application release, game server or regenerated decision. Additive event
+kinds use their saved caption and board. Earlier v1 recordings remain
+playable at their original event granularity. Both clients can open files
+exported by the other. A player with an incomplete archive can inspect the
+captured frames; gaps are marked and are never filled with guesses.
+
+## Rewinding a live decision
+
+A server-hosted, two-human Forge game offers decision points while it holds
+a verified local journal. Either player can request an earlier decision in
+the same game; the other must accept. Normal play can expire the request.
+The server reserves one additional Forge slot, replays the original decks,
+seed and accepted inputs in a fresh engine, and checks private state and the
+pending prompt at every replayed boundary. Configure at least two simultaneous
+Forge games on a single-match installation to leave room for verification.
+A mismatch or unavailable slot leaves the original game active.
+
+Successful rewind replaces the current engine and invalidates stale prompt
+responses. The recording keeps the played line, marks the return, then
+records the new line. Players keep any information already seen. The
+private journal is bounded and lives only for the active game; visual
+archives remain available for read-only post-match review.
