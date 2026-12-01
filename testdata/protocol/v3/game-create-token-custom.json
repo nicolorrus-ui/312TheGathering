@@ -1,0 +1,10 @@
+{
+  "type": "game.create_token",
+  "id": "custom-token-1",
+  "payload": {
+    "name": "Clockwork Fox",
+    "setCode": "",
+    "collectorNumber": "",
+    "position": { "x": 0.35, "y": 0.65 }
+  }
+}

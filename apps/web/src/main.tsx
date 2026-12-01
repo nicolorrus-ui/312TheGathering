@@ -82,7 +82,7 @@ function Lobby({ session }: { session: Session }) {
     }}>
       {tab === "create" ? <>
         <label>Room name<input required maxLength={128} value={name} onChange={(event) => setName(event.target.value)} /></label>
-        <label>Rules<select value={mode} onChange={event => {
+        <label>Rules<select aria-label="Rules" value={mode} onChange={event => {
           const manual = event.target.value === "manual";
           setMode(manual ? "manual" : "forge");
           if (manual) setPractice(false);

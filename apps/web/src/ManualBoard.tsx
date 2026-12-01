@@ -64,13 +64,13 @@ export function ManualBoard({ session, game, seat }: { session: ReturnType<typeo
         <div className="manual-actions"><button onClick={() => send("game.draw", { count: 1 })}>Draw a card</button>
           <button onClick={() => send("game.shuffle_library")}>Shuffle library</button>
           <button onClick={() => send("game.mulligan")}>Mulligan</button></div>
-        <div className="manual-tool"><label>Phase<select disabled={game.activeSeat !== seat} value={game.currentPhase}
+        <div className="manual-tool"><label>Phase<select aria-label="Phase" disabled={game.activeSeat !== seat} value={game.currentPhase}
           onChange={event => send("game.set_phase", { phase: event.target.value })}>{phases.map(phase => <option value={phase} key={phase}>{phaseName(phase)}</option>)}</select></label>
           <button disabled={game.activeSeat !== seat} onClick={() => send("game.next_turn")}>Next turn</button></div>
         <PlayerTotals player={viewer} send={send} /><TokenTool send={send} /></section>
-      <section className="panel"><h2>Library</h2><div className="manual-tool"><label>Whose library<select value={sourceSeat} onChange={event => setSourceSeat(Number(event.target.value))}>
+      <section className="panel"><h2>Library</h2><div className="manual-tool"><label>Whose library<select aria-label="Whose library" value={sourceSeat} onChange={event => setSourceSeat(Number(event.target.value))}>
         {game.seats.map(player => <option value={player.seat} key={player.seat}>{player.displayName}</option>)}</select></label>
-        <label>Top cards<input type="number" min="1" max="1000" value={lookCount || ""} onChange={event => setLookCount(Number(event.target.value))} /></label></div>
+        <label>Top cards<input aria-label="Top cards" type="number" min="1" max="1000" value={lookCount || ""} onChange={event => setLookCount(Number(event.target.value))} /></label></div>
         <div className="manual-actions"><button disabled={session.pendingLibrary || !Number.isInteger(lookCount) || lookCount < 1 || lookCount > 1000}
           onClick={() => send("game.dump_zone", { zone: "library", seat: sourceSeat, topCount: lookCount })}>Look at top cards</button>
           <button disabled={session.pendingLibrary} onClick={() => send("game.dump_zone", { zone: "library", seat: sourceSeat })}>Inspect full library</button></div>
@@ -82,7 +82,7 @@ export function ManualBoard({ session, game, seat }: { session: ReturnType<typeo
       {session.libraryView && <ManualLibrary key={session.libraryView.sourceSeat + ":" + session.libraryView.cards.map(card => card.id).join(",")}
         view={session.libraryView} send={send} close={session.closeLibrary} />}
       {source && selected && <section className="panel"><h2>{selected.name ?? "Face down"}</h2>
-        {controlled && <><div className="manual-tool"><label>Move to<select value={destination} onChange={event => setDestination(event.target.value)}>
+        {controlled && <><div className="manual-tool"><label>Move to<select aria-label="Move to" value={destination} onChange={event => setDestination(event.target.value)}>
           {["battlefield", "hand", "graveyard", "exile", "stack", "reveal", "library top", "library bottom"].map(zone => <option key={zone}>{zone}</option>)}</select></label>
           <button disabled={source.zone === destination} onClick={() => {
             const library = destination.startsWith("library ");

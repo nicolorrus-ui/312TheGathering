@@ -46,6 +46,8 @@ TestCase {
         property int moveLibraryCalls: 0
         property string movedDestination: ""
         property int renameCalls: 0
+        property var lastToken: ({})
+        property var lastCardCounter: ({})
         property int tokenCalls: 0
         property int emblemCalls: 0
         property int emblemSeat: -1
@@ -63,8 +65,8 @@ TestCase {
             movedDestination = destination
         }
         function renameCounter() { ++renameCalls }
-        function setCardCounter() {}
-        function createToken() { ++tokenCalls }
+        function setCardCounter(cardId, counter) { lastCardCounter = {cardId, counter} }
+        function createToken(token) { ++tokenCalls; lastToken = token }
         function createEmblem(seat, emblem) { ++emblemCalls; emblemSeat = seat; lastEmblem = emblem }
         function shuffleLibrary() {}
     }
@@ -205,6 +207,47 @@ TestCase {
         compare(fakeMoves.handLibraryCalls, 1)
         compare(fakeWs.tokenCalls, 1)
         compare(fakeTransient.clearCalls, 1)
+    }
+
+    function test_manualTokensAndCounters() {
+        const picker = editors.tokenPicker
+        picker.open()
+        const preset = findChild(picker, "manualTokenTemplate")
+        const name = findChild(picker, "manualTokenName")
+        const description = findChild(picker, "manualTokenDescription")
+        const create = findChild(picker, "createManualToken")
+        verify(preset && name && description && create)
+        preset.currentIndex = 4
+        preset.activated(4)
+        compare(name.text, "Treasure")
+        compare(description.text, "Token Artifact — Treasure")
+        create.clicked()
+        compare(fakeWs.lastToken.name, "Treasure")
+        compare(fakeWs.lastToken.setCode, "")
+
+        picker.open()
+        name.text = "Sparrow"
+        description.text = "2/2 flying"
+        create.clicked()
+        compare(fakeWs.lastToken.name, "Sparrow")
+        compare(fakeWs.lastToken.typeLine, "2/2 flying")
+
+        const editor = editors.cardCounterEditor
+        editor.showNewAbility("Sparrow")
+        const counterPreset = findChild(editor, "manualCounterTemplate")
+        counterPreset.currentIndex = 1
+        counterPreset.activated(1)
+        editor.submit()
+        compare(fakeWs.lastCardCounter.cardId, "card-1")
+        compare(fakeWs.lastCardCounter.counter.label, "+1/+1")
+        compare(fakeWs.lastCardCounter.counter.value, 1)
+
+        editor.showNewAbility("Sparrow")
+        findChild(editor, "manualCounterLabel").text = "Beacon"
+        findChild(editor, "cardCounterValueField").text = "4"
+        editor.submit()
+        compare(fakeWs.lastCardCounter.counter.label, "Beacon")
+        compare(fakeWs.lastCardCounter.counter.value, 4)
     }
 
     function test_cardFacePickerPrioritizesVisibleFaceImages() {

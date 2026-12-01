@@ -864,6 +864,20 @@ func TestP5GoldenFixturesPinTokensEDHAndSideboardPrivacy(t *testing.T) {
 		t.Fatalf("token fixture = env %+v payload %+v", tokenEnvelope, token)
 	}
 
+	customEnvelope, err := ParseEnvelope(loadFixture(t, "game-create-token-custom.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var custom GameCreateToken
+	if err := customEnvelope.DecodePayload(&custom); err != nil {
+		t.Fatal(err)
+	}
+	if customEnvelope.Type != TypeGameCreateToken || custom.Name != "Clockwork Fox" ||
+		custom.SetCode != "" || custom.CollectorNumber != "" || custom.TypeLine != "" ||
+		token.TypeLine != "Token Creature — Goblin" {
+		t.Fatal("custom and printed token payloads must retain their distinct identities")
+	}
+
 	taxEnvelope, err := ParseEnvelope(loadFixture(t, "game-adjust-commander-tax.json"))
 	if err != nil {
 		t.Fatalf("parse commander tax: %v", err)

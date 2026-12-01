@@ -154,7 +154,7 @@ WebSocket. The decision fixture includes only the model seat's private hand.
 | `game-say.json` / `game-said.json` | both | A public table-chat command and its identity-free, log-id acknowledgement |
 | `game-snapshot-finished.json` | S -> C | Completed game projection with winner, conceding seat, score, and public log |
 | `game-snapshot-departure.json` | S -> C | Remaining player projection after an opponent leaves an active match |
-| `game-create-token.json` / `game-token-created.json` | both | Create an English-catalog token directly on the battlefield |
+| `game-create-token.json` / `game-create-token-custom.json` / `game-token-created.json` | both | Create a printed token with its type line or a custom token with empty printing fields and optional characteristics |
 | `game-create-emblem.json` / `game-emblem-created.json` | both | Create a public emblem for an explicitly selected active owner, including an opponent |
 | `game-remove-emblem.json` / `game-emblem-removed.json` | both | Owning player's explicit emblem correction, separate from card/commander movement |
 | `game-snapshot-emblems.json` | S -> C | Emblems are public command-zone objects in the owning seat's independent `emblems` list; both players' hands remain hidden |

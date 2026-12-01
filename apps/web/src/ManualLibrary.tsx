@@ -35,7 +35,7 @@ export function ManualLibrary({ view, send, close }: { view: LibraryView; send: 
         <button type="button" disabled={selected === rows.length - 1} onClick={() => move(selected + 1)}>Later</button>
         <button type="button" disabled={selected === rows.length - 1} onClick={() => move(rows.length - 1)}>Last</button>
       </div>
-      <label>Destination for {current.card.name}<select value={current.destination} onChange={event =>
+      <label>Destination for {current.card.name}<select aria-label={"Destination for " + current.card.name} value={current.destination} onChange={event =>
         setRows(rows.map((row, i) => i === selected ? { ...row, destination: event.target.value } : row))}>
         {destinations.map(([id, name]) => <option key={id} value={id}>{name}</option>)}</select></label>
       <button className="primary" type="button" onClick={() => send("game.resolve_library_view", {

@@ -3,6 +3,30 @@
 This contract covers the 2026-09-11 owner request in `fe`. Manual players
 choose targets and resolve card text; Forge rules are outside this work.
 
+## Club manual tabletop
+
+Two players can create a password-protected Manual tabletop from the Club duel
+lobby, select their decks and ready up for BO1 or BO3. The Go room deals the
+opening hands and maintains the table. Players resolve card text and decide
+when the game ends. Any signed 32-bit life total is valid, including zero or a
+negative value. Only the seat that owns a life total or player counter edits it.
+
+The web table shows each player's public zones and hand count. Each player
+can inspect their own hand and library. An opposing library view requires
+the owner's approval for that request. A player may request the full library
+or a top-card count, change the order, and assign viewed cards to either end,
+their hand or battlefield, or the source owner's graveyard or exile. The
+server validates the current prefix and the one-use permission before applying
+a remote edit. The initial art manifest is empty in Club manual games, including
+on resume. Private library views are discarded on disconnect or game change.
+
+Club and native manual tables offer Soldier, Goblin, Zombie, Treasure, Clue
+and Food tokens, and a custom name and characteristics field. An unprinted
+token uses empty set and collector fields. Both fields are required for a
+specific printing. Battlefield counters offer common labels and custom text.
+The player chooses the exact count; zero removes a permanent's counter.
+Token creation, life changes and counters all use the manual room reducer.
+
 ## Effect families and interaction
 
 | Player intent | Manual workflow |
