@@ -18,16 +18,22 @@ final class NativeAiLobby extends LobbyPlayerAi {
     private final Map<AiProps, String> overrides;
     private final Integer starts;
     private final boolean passive;
+    private final String practiceFormat;
 
     NativeAiLobby(String name, String difficulty, Integer starts) {
         super(name, null);
         this.starts = starts;
         this.passive = "passive".equals(difficulty);
+        this.practiceFormat = switch (difficulty) {
+            case "practice-standard", "practice-pioneer", "practice-modern", "practice-legacy", "practice-vintage" ->
+                    difficulty.substring("practice-".length());
+            default -> null;
+        };
         setAiProfile("Default");
         // These affect planning, not legality, resources or hidden-information
         // permissions. The standard and beginner presets still use native
         // mana payment, threat evaluation, attacks, blocks and mulligans.
-        overrides = switch (difficulty) {
+        overrides = practiceFormat != null ? Map.of() : switch (difficulty) {
             case "hard", "passive" -> Map.of();
             case "normal" -> Map.of(
                     AiProps.HOLD_LAND_DROP_FOR_MAIN2_IF_UNUSED, "0",
@@ -48,6 +54,13 @@ final class NativeAiLobby extends LobbyPlayerAi {
 
     @Override public Player createIngamePlayer(Game game, int playerId) {
         Player result = new Player(getName(), game, playerId);
+        if (practiceFormat != null) {
+            result.setFirstController(switch (practiceFormat) {
+                case "legacy", "vintage" -> new NativePracticeAi(game, result, this, starts, practiceFormat);
+                default -> new NativePracticeController(game, result, this, starts, practiceFormat);
+            });
+            return result;
+        }
         result.setFirstController(new PlayerControllerAi(game, result, this) {
             @Override public Player chooseStartingPlayer(boolean firstGame) {
                 return starts == null ? super.chooseStartingPlayer(firstGame) : game.getRegisteredPlayers().get(starts);

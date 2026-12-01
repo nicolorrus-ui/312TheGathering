@@ -1006,7 +1006,9 @@ final class NativeGuiGame implements InvocationHandler {
         } else {
             boolean aiAdvisory = title != null && title.startsWith(Localizer.getInstance().getMessage("lblAICantPlayCards"));
             String detail = title + "\n" + String.join("\n", cards.stream().map(Object::toString).toList());
-            if (aiAdvisory) {
+            // The Club supplies the practice deck and its controller together.
+            if (aiAdvisory && session.game.getRegisteredPlayers().stream()
+                    .noneMatch(player -> player.getController() instanceof NativePracticeSeat)) {
                 acknowledge("AI deck advisory", detail + "\nYou can continue this game. These cards will remain in the deck.");
             } else {
                 session.notice(owner(), detail);

@@ -182,8 +182,8 @@ func forgeStartRequest(r *room.Room, players []room.RulesStartPlayer, clubMode b
 			}
 		}
 		difficulty := player.AIDifficulty
-		if r.Practice && player.Controller == protocol.SeatControllerForgeAI {
-			difficulty = "passive"
+		if r.Practice && player.Seat == 1 && player.Controller == protocol.SeatControllerForgeAI {
+			difficulty = r.PracticeAIProfile()
 		}
 		request.Players = append(request.Players, forge.PlayerConfig{
 			Name: player.DisplayName,

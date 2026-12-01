@@ -29,8 +29,8 @@ import java.util.*;
 
 /** Forecast mana use on copies of costs. Only Forge's native payment code activates a source. */
 final class NativeManaPlanner {
-    private record Option(SpellAbility ability, String choice, List<Mana> output, int life) {}
-    private record Source(List<Option> options) {}
+    record Option(SpellAbility ability, String choice, List<Mana> output, int life) {}
+    record Source(List<Option> options) {}
     private record Spell(SpellAbility ability, ManaCostBeingPaid cost) {}
     private record State(BitSet used, List<Mana> floating, int life) {}
     private record Future(int card, State state) {}
@@ -72,6 +72,13 @@ final class NativeManaPlanner {
         return planner.result;
     }
 
+    static List<Source> practiceResources(Player payer) {
+        NativeManaPlanner planner = new NativeManaPlanner(payer);
+        planner.collectSources(ComputerUtilMana.groupSourcesByManaColor(payer, true), null);
+        payer.getManaPool().forEach(mana -> planner.sources.add(floatingSource(mana)));
+        return planner.sources;
+    }
+
     private static Source floatingSource(Mana mana) {
         return new Source(List.of(new Option(null, "", List.of(mana), 0)));
     }
@@ -103,7 +110,7 @@ final class NativeManaPlanner {
         Map<Card, List<Option>> grouped = new LinkedHashMap<>();
         for (SpellAbility ability : new LinkedHashSet<>(available.values())) {
             var part = ability.getManaPart();
-            if (ability.getHostCard() == casting.getHostCard() || part == null || !ability.canPlay(true)
+            if ((casting != null && ability.getHostCard() == casting.getHostCard()) || part == null || !ability.canPlay(true)
                     || !ability.checkRestrictions(payer) || !CostPayment.canPayAdditionalCosts(ability.getPayCosts(), ability, false))
                 continue;
             // Sources that consume another permanent, a shared counter pool, or mana

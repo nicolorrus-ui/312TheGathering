@@ -10,6 +10,7 @@ import { CardFilters, emptyCardFilter, matchingCard } from "./CardChoiceGrid";
 import { manaValue, useDeckCardIndex } from "./DeckSection";
 import { DecisionCard } from "./DecisionCard";
 import { DeckBuilder } from "./DeckBuilder";
+import { MtgTop8Picker } from "./MtgTop8Picker";
 import { deckStorage, normalizeCardName, printingKey, readDecks } from "./decks";
 import { formatLabel, formats, type Deck, type DeckFormat, type GameMetadata, type RulesCrashReport, type RulesPriority } from "./protocol";
 import { useSession } from "./session";
@@ -18,6 +19,16 @@ import { Watch } from "./Watch";
 import "./style.css";
 
 type Session = ReturnType<typeof useSession>;
+
+const practiceOpenings: Record<DeckFormat, string> = {
+  standard: "Red Deck Wins draws a nonland with fewer than two spells in hand, or when it can pay for two together. Otherwise it draws a land.",
+  pioneer: "The Rock draws a nonland with fewer than two spells in hand, or when it can pay for two together. Otherwise it draws a land.",
+  modern: "UrzaTron opens with Urza’s Tower, Mine and Power Plant and plays them on its first three turns.",
+  legacy: "Doomsday attempts a turn-one Thassa’s Oracle win with Daze as protection.",
+  vintage: "Oath of Druids opens with Forbidden Orchard, Mox Ruby, Oath and four copies of Force of Will.",
+  pauper: "Forge plays Pauper Goblins.",
+  custom: "The opponent uses the Standard Red Deck Wins practice deck and draw rules.",
+};
 
 function CrashNotice({ report, dismiss }: { report: RulesCrashReport; dismiss: () => void }) {
   const [copy, setCopy] = useState<{ revision: number; text: string }>();
@@ -73,6 +84,7 @@ function Lobby({ session }: { session: Session }) {
           {formats.map((item) => <option key={item} value={item}>{formatLabel(item)}</option>)}</select></label>
           <label>Match<select aria-label="Match" value={practice ? "bo1" : matchMode} disabled={practice} onChange={(event) => setMatchMode(event.target.value)}>
             <option value="bo1">Best of one</option><option value="bo3">Best of three</option></select></label></div>
+        {practice && <small>{practiceOpenings[deckFormat]}</small>}
       </> : <label>Room code<input required minLength={6} maxLength={6} value={roomId} onChange={(event) => setRoomId(event.target.value.toUpperCase())} /></label>}
       {(tab === "join" || !practice) && <label>Room password<input required type="password" maxLength={72} value={password} autoComplete="off"
         onChange={(event) => setPassword(event.target.value)} /></label>}
@@ -133,14 +145,20 @@ function useForgeAvailability(online: boolean): ForgeAvailability {
 function RoomPanel({ session, decks }: { session: Session; decks: Deck[] }) {
   const [copied, setCopied] = useState(false);
   const [selected, setSelected] = useState("");
+  const [imported, setImported] = useState<Deck>();
   const room = session.room!;
   const ownSeat = room.seats[session.seat ?? -1];
-  const deck = decks.find((item) => item.id === selected);
+  const choices = imported ? [...decks, imported] : decks;
+  const deck = choices.find((item) => item.id === selected);
   const online = session.connection === "online";
   const forgeAvailability = useForgeAvailability(online);
   const waitingForForge = !ownSeat?.ready && forgeAvailability !== "ready";
   const invite = new URL(location.pathname, location.origin);
   invite.searchParams.set("room", room.roomId);
+  function submitDeck(chosen: Deck) {
+    session.send("deck.select", { name: chosen.name, mainboard: chosen.mainboard, sideboard: chosen.sideboard,
+      format: "modern", deckFormat: room.deckFormat });
+  }
   return <section className="panel duel-room">
     <header><div><h2>{room.name}</h2><small>{formatLabel(room.deckFormat)} · {room.matchMode.toUpperCase()}</small></div>
       <button className="quiet" type="button" onClick={() => session.send("room.leave")} disabled={!online}>Leave</button></header>
@@ -159,13 +177,14 @@ function RoomPanel({ session, decks }: { session: Session; decks: Deck[] }) {
     </li>)}</ul>
     {!(session.tournament && isClubCube(session.tournament) && ownSeat?.deckLocked) && <div className="form-row">
       <label>Your deck<select aria-label="Your deck" value={selected} disabled={!online || ownSeat?.ready || ownSeat?.deckLocked} onChange={(event) => setSelected(event.target.value)}>
-        <option value="">Select a deck</option>{decks.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+        <option value="">Select a deck</option>{choices.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
       </select></label>
-      <button type="button" disabled={!online || !deck || ownSeat?.ready || ownSeat?.deckLocked} onClick={() => {
-        if (!deck) return;
-        session.send("deck.select", { name: deck.name, mainboard: deck.mainboard, sideboard: deck.sideboard,
-          format: "modern", deckFormat: room.deckFormat });
-      }}>Use deck</button>
+      <button type="button" disabled={!online || !deck || ownSeat?.ready || ownSeat?.deckLocked} onClick={() => deck && submitDeck(deck)}>Use deck</button>
+      {online && !ownSeat?.ready && !ownSeat?.deckLocked && <MtgTop8Picker format={room.deckFormat} onChoose={(chosen) => {
+        setImported(chosen);
+        setSelected(chosen.id);
+        submitDeck(chosen);
+      }} />}
     </div>}
     {room.ownDeckName && <p className="selected-deck">{room.ownDeckName} {ownSeat?.deckLocked ? "registered for this match" : "selected"}</p>}
     <button className="primary" type="button" disabled={!online || !ownSeat?.deckSelected || waitingForForge || Boolean(session.pendingReady)}

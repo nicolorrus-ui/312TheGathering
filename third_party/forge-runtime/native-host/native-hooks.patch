@@ -37,7 +37,7 @@ index 4762c32e42fd0dd28429d62078425408d20e7cd7..e82655c1b1d40948427074a2ca17305f
         
          if (loadedProfiles.get(profile) != null) {
 diff --git a/forge-ai/src/main/java/forge/ai/ComputerUtilMana.java b/forge-ai/src/main/java/forge/ai/ComputerUtilMana.java
-index 21d3d44bd077f927bb6b3c4c09d42ddaeded50d2..183987bd1013e19e055d60426dca5329ef0dbdb7 100644
+index 21d3d44bd077f927bb6b3c4c09d42ddaeded50d2..184dc7039fc22525086069043c2eb1db504a2145 100644
 --- a/forge-ai/src/main/java/forge/ai/ComputerUtilMana.java
 +++ b/forge-ai/src/main/java/forge/ai/ComputerUtilMana.java
 @@ -56,6 +56,28 @@ import java.util.function.ToIntFunction;
@@ -266,6 +266,15 @@ index 21d3d44bd077f927bb6b3c4c09d42ddaeded50d2..183987bd1013e19e055d60426dca5329
              manapool.refundMana(manaSpentToPay);
              if (test) {
                  resetPayment(paymentList);
+@@ -2428,7 +2534,7 @@ public class ComputerUtilMana {
+         return sortedManaSources;
+     }
+ 
+-    private static ListMultimap<Integer, SpellAbility> groupSourcesByManaColor(final Player ai, boolean checkPlayable) {
++    public static ListMultimap<Integer, SpellAbility> groupSourcesByManaColor(final Player ai, boolean checkPlayable) {
+         final ListMultimap<Integer, SpellAbility> manaMap = ArrayListMultimap.create();
+ 
+         for (final Card sourceCard : getAvailableManaSources(ai, checkPlayable)) {
 diff --git a/forge-ai/src/main/java/forge/ai/LobbyPlayerAi.java b/forge-ai/src/main/java/forge/ai/LobbyPlayerAi.java
 index 09d9ad01ad2b70d2775f87aad27785cba439361b..99b7ce3c4afab5a75fd0005a25f1a38147e8e9bd 100644
 --- a/forge-ai/src/main/java/forge/ai/LobbyPlayerAi.java
@@ -497,7 +506,7 @@ index 90e80e7160e3cb2624bf5527096faa0df338813b..c9e5beb6189dcf3cfdd99db8858a74c2
      private boolean noGUIUser;
  
 diff --git a/forge-game/src/main/java/forge/game/GameAction.java b/forge-game/src/main/java/forge/game/GameAction.java
-index 0dc85c83198b74ec7ea1de30dbb20ed97f0a5bac..6154bccffa113230c7038ba4e40b56d9f7d6432b 100644
+index 0dc85c83198b74ec7ea1de30dbb20ed97f0a5bac..1fbc36e2df6e2ca81a0836dcd757bc7d16bfe954 100644
 --- a/forge-game/src/main/java/forge/game/GameAction.java
 +++ b/forge-game/src/main/java/forge/game/GameAction.java
 @@ -338,6 +338,13 @@ public class GameAction {
@@ -560,6 +569,17 @@ index 0dc85c83198b74ec7ea1de30dbb20ed97f0a5bac..6154bccffa113230c7038ba4e40b56d9
          for (Player p : game.getPlayers()) {
              if (dontRevealToOwner && cardOwner == p) {
                  continue;
+@@ -2373,7 +2405,9 @@ public class GameAction {
+             game.setAge(GameStage.Mulligan);
+             for (final Player p1 : game.getPlayers()) {
+                 // Choose starting hand for each player with multiple hands
+-                if (StaticData.instance().getFilteredHandsEnabled() ) {
++                if (p1.getController() instanceof PlayerController.PracticeLibrary practice && practice.prepareOpeningHand(p1, first)) {
++                    p1.drawCards(p1.getStartingHandSize());
++                } else if (StaticData.instance().getFilteredHandsEnabled() ) {
+                     drawStartingHand(p1);
+                 } else {
+                     p1.drawCards(p1.getStartingHandSize());
 diff --git a/forge-game/src/main/java/forge/game/GameActionUtil.java b/forge-game/src/main/java/forge/game/GameActionUtil.java
 index 81affb18d28703a693c456d718242341c47dd589..91e9bf07a8b83f1e00ef7c0ff2e5208a386434df 100644
 --- a/forge-game/src/main/java/forge/game/GameActionUtil.java
@@ -1317,7 +1337,7 @@ index bb0527c27ee7fa1a63ae7c1545f3bbec885261ae..c840de2ba816fdf533f5852396da2725
      public static Set<Keyword> getKeywordSet(PaperCard card) {
          String name = card.getName();
 diff --git a/forge-game/src/main/java/forge/game/mana/ManaCostBeingPaid.java b/forge-game/src/main/java/forge/game/mana/ManaCostBeingPaid.java
-index 776ef781cca69ef0204f0398e0b7dbbb6ce45416..6eda33bfbcc650a4854cc7f9e62bad9a2ff6fdda 100644
+index 776ef781cca69ef0204f0398e0b7dbbb6ce45416..8fe779b08f0cc732c6a5708bd07c9cc5ac9054ab 100644
 --- a/forge-game/src/main/java/forge/game/mana/ManaCostBeingPaid.java
 +++ b/forge-game/src/main/java/forge/game/mana/ManaCostBeingPaid.java
 @@ -32,6 +32,7 @@ import org.apache.commons.lang3.StringUtils;
@@ -1425,7 +1445,20 @@ index 776ef781cca69ef0204f0398e0b7dbbb6ce45416..6eda33bfbcc650a4854cc7f9e62bad9a
      /**
       * Copy constructor
       * @param manaCostBeingPaid
-@@ -258,6 +349,7 @@ public class ManaCostBeingPaid {
+@@ -233,6 +324,12 @@ public class ManaCostBeingPaid {
+         return false;
+     }
+ 
++    /** Try one explicit shard on a forecast cost without changing a mana source or pool. */
++    public final boolean forecastPayment(Mana mana, ManaPool pool, ManaCostShard shard) {
++        return unpaidShards.containsKey(shard) && canBePaidWith(shard, mana, pool, xManaCostPaidByColor)
++                && tryPayMana(mana.getColor(), java.util.List.of(shard), pool.getPossibleColorUses(mana.getColor())) != null;
++    }
++
+     public final boolean isPaid() {
+         return unpaidShards.isEmpty();
+     }
+@@ -258,6 +355,7 @@ public class ManaCostBeingPaid {
      }
      private void increaseShard(final ManaCostShard shard, final int toAdd, final boolean forX) {
          if (toAdd <= 0) { return; }
@@ -1433,7 +1466,7 @@ index 776ef781cca69ef0204f0398e0b7dbbb6ce45416..6eda33bfbcc650a4854cc7f9e62bad9a
  
          ShardCount sc = unpaidShards.computeIfAbsent(shard, k -> new ShardCount());
          if (forX) {
-@@ -271,6 +363,16 @@ public class ManaCostBeingPaid {
+@@ -271,6 +369,16 @@ public class ManaCostBeingPaid {
      }
  
      public final void decreaseShard(final ManaCostShard shard, final int manaToSubtract) {
@@ -1450,7 +1483,7 @@ index 776ef781cca69ef0204f0398e0b7dbbb6ce45416..6eda33bfbcc650a4854cc7f9e62bad9a
          if (manaToSubtract <= 0) {
              return;
          }
-@@ -481,7 +583,28 @@ public class ManaCostBeingPaid {
+@@ -481,7 +589,28 @@ public class ManaCostBeingPaid {
  
          byte inColor = mana.getColor();
          byte outColor = pool.getPossibleColorUses(inColor);
@@ -1803,10 +1836,24 @@ index 86baef930ad60786391a43d0782c98e1a7efe731..4a7143d32cf5ddc81dc26d6a9f172dae
          // This line makes use of short-circuit evaluation of boolean values, that is each subsequent argument
          // is only executed or evaluated if the first argument does not suffice to determine the value of the expression
 diff --git a/forge-game/src/main/java/forge/game/player/Player.java b/forge-game/src/main/java/forge/game/player/Player.java
-index 0df61b0532611075db1ccaf2031418449fa9dfc8..7f4e2a62edcb678d238d36756e8a1a7582a476e5 100644
+index 0df61b0532611075db1ccaf2031418449fa9dfc8..eeb6c42eee43d56a62a5a89bbcd19169b0a10cf0 100644
 --- a/forge-game/src/main/java/forge/game/player/Player.java
 +++ b/forge-game/src/main/java/forge/game/player/Player.java
-@@ -1275,7 +1275,10 @@ public class Player extends GameEntity implements Comparable<Player> {
+@@ -1268,6 +1268,13 @@ public class Player extends GameEntity implements Comparable<Player> {
+                 c = library.get(0);
+             }
+ 
++            // At this point the draw is neither prohibited nor replaced. Keep the native move,
++            // draw count, disclosure and triggers, even when a practice seat draws a deeper card.
++            if (gameStarted && controller instanceof PlayerController.PracticeLibrary practice) {
++                Card choice = practice.selectDraw(this, drawsFromBottom());
++                if (choice != null && library.contains(choice)) c = choice;
++            }
++
+             List<Player> pList = Lists.newArrayList();
+             for (Player p : getAllOtherPlayers()) {
+                 if (c.mayPlayerLook(p)) {
+@@ -1275,7 +1282,10 @@ public class Player extends GameEntity implements Comparable<Player> {
                  }
              }
  
@@ -1817,7 +1864,7 @@ index 0df61b0532611075db1ccaf2031418449fa9dfc8..7f4e2a62edcb678d238d36756e8a1a75
              drawn.add(c);
  
              // CR 121.6c additional actions can't be performed when draw gets replaced
-@@ -1294,6 +1297,7 @@ public class Player extends GameEntity implements Comparable<Player> {
+@@ -1294,6 +1304,7 @@ public class Player extends GameEntity implements Comparable<Player> {
              if (gameStarted) {
                  setLastDrawnCard(c);
                  c.setDrawnThisTurn(true);
@@ -1825,7 +1872,7 @@ index 0df61b0532611075db1ccaf2031418449fa9dfc8..7f4e2a62edcb678d238d36756e8a1a75
                  numDrawnThisTurn++;
                  numExtraDrawnThisTurn++;
                  if (game.getPhaseHandler().is(PhaseType.DRAW)) {
-@@ -2322,6 +2326,11 @@ public class Player extends GameEntity implements Comparable<Player> {
+@@ -2322,6 +2333,11 @@ public class Player extends GameEntity implements Comparable<Player> {
          achievementTracker.landsPlayed++;
          view.updateNumLandThisTurn(this);
      }
@@ -1838,7 +1885,7 @@ index 0df61b0532611075db1ccaf2031418449fa9dfc8..7f4e2a62edcb678d238d36756e8a1a75
          landsPlayedThisTurn = 0;
          playedLandsThisTurn.clear();
 diff --git a/forge-game/src/main/java/forge/game/player/PlayerController.java b/forge-game/src/main/java/forge/game/player/PlayerController.java
-index c43a5c6877b5e2e5b8d4a786cdd00020c5623bc7..ab6bdc157aa42cf39d04b8c76fd2fc1da2d42d98 100644
+index c43a5c6877b5e2e5b8d4a786cdd00020c5623bc7..2d38a85b20b1dd87c7827a350ef06eda3706f5d2 100644
 --- a/forge-game/src/main/java/forge/game/player/PlayerController.java
 +++ b/forge-game/src/main/java/forge/game/player/PlayerController.java
 @@ -50,6 +50,75 @@ import java.util.stream.Collectors;
@@ -1917,18 +1964,24 @@ index c43a5c6877b5e2e5b8d4a786cdd00020c5623bc7..ab6bdc157aa42cf39d04b8c76fd2fc1d
      public enum BinaryChoiceType {
          HeadsOrTails, // coin
          TapOrUntap,
-@@ -307,6 +376,10 @@ public abstract class PlayerController {
+@@ -307,6 +376,16 @@ public abstract class PlayerController {
      public abstract Object vote(SpellAbility sa, String prompt, List<Object> options, ListMultimap<Object, Player> votes, Player forPlayer, boolean optional);
  
      public abstract boolean mulliganKeepHand(Player player, int cardsToReturn);
 +    /** Native optional mulligan actions may require the completed redraw first. */
++    /** Optional, seat-local library policy for explicit training games. Ordinary games use native draws. */
++    public interface PracticeLibrary {
++        boolean prepareOpeningHand(Player player, Player first);
++        Card selectDraw(Player player, boolean fromBottom);
++    }
++
 +    public boolean mulliganKeepHand(Player player, int cardsToReturn, Runnable prepareAbility) {
 +        return mulliganKeepHand(player, cardsToReturn);
 +    }
      public abstract CardCollectionView tuckCardsViaMulligan(CardCollectionView hand, int cardsToReturn);
  
      public abstract List<SpellAbility> chooseSpellAbilityToPlay();
-@@ -334,6 +407,12 @@ public abstract class PlayerController {
+@@ -334,6 +413,12 @@ public abstract class PlayerController {
  
      public abstract byte chooseColor(String message, SpellAbility sa, ColorSet colors);
      public abstract byte chooseColorAllowColorless(String message, Card c, ColorSet colors);

@@ -78,6 +78,29 @@ Both portable launchers default to 10 concurrent Forge matches. Set
 `CLUB_MAX_GAMES` before launch to change the limit. If a start reports
 `capacity`, wait for a slot to open, then press **Ready** again in the same room.
 
+## Practice opponents
+
+Choose **Duels → Practice opponent**, select the format, and create the room.
+The second seat already has its deck and is ready. Select your own deck and
+press **Ready** to play against Forge.
+
+| Format | Opponent | Practice rules |
+|---|---|---|
+| Standard | Red Deck Wins by optivial | Draw a nonland with fewer than two nonlands in hand. Otherwise draw a nonland if the current mana can pay the combined cost of any two of them, or a land if it cannot. |
+| Pioneer | The Rock by tchuco | Uses the Standard draw rule. |
+| Modern | UrzaTron by MagicDevil666 | Opens with Urza’s Tower, Mine and Power Plant, and plays them across its first three turns when legal. |
+| Legacy | Doomsday by m_himukai | Opens with the seven-card Doomsday line. Uses Daze to protect it and Lion’s Eye Diamond in response to the second Street Wraith cycle to cast Thassa’s Oracle. |
+| Vintage | Oath of Druids by Liz_Lynn | Opens with Forbidden Orchard, Mox Ruby, Oath of Druids and four copies of Force of Will. Plays Orchard, Ruby and Oath on its first turn and uses Force to counter opposing spells when legal. |
+
+The draw preference uses cards remaining in the bot’s library. Custom uses the
+Standard practice deck. Pauper uses a Goblins deck with Forge’s regular AI.
+
+In a constructed duel or a Swiss match, open **Browse MTGTop8** beside your
+deck selector. Choose an event in the room’s format and click a player’s list
+to select its main deck and sideboard for that match. In Conquest, choose a
+list for each registration slot, then validate and register the lineup.
+Browsing MTGTop8 requires internet access.
+
 ## Deck builder
 
 Open **Deck builder** in the club lobby, tournament, or waiting room. Choose
@@ -402,6 +425,10 @@ page. Configure the public hostname and certificates before giving out links.
   `CLUB_MAX_GAMES=1` and run the test with `CLUB_TEST_CAPACITY=1`.
   Run `npm --prefix apps/web run test:club` to check practice, reconnect
   after closing a tab, drag-and-drop, and a three-match Conquest series.
+  Against a dedicated Club server, run `node apps/web/tests/practice-presets.mjs`
+  for the five constructed practice opponents. Run
+  `node apps/web/tests/mtgtop8-picker.mjs` to exercise the deck picker in a
+  duel and a tournament.
   Run the same command with `CLUB_TEST_SWISS=1` for an eight-player Swiss
   round and its complete Top 8. Keep the local game cap at one for these tests.
 
@@ -444,10 +471,9 @@ page. Configure the public hostname and certificates before giving out links.
   and replaces it each time the server rotates the token. Leaving the room
   clears the credential. By default the server holds a disconnected seat
   for three minutes.
-- Practice is a private BO1 against a Forge-controlled seat with a server
-  deck. The seat passes ordinary priority and declines voluntary plays and
-  combat. Forge still resolves any required game decisions. The human
-  plays their own deck and receives the ordinary prompts.
+- Practice is a private BO1. The human plays their own deck against the
+  selected format’s practice opponent, which plays lands, casts spells and
+  makes combat decisions through Forge.
 - Swiss uses Forge results and the existing Swiss points and tiebreakers.
   A Swiss event with Top 8 needs eight checked-in players. The organizer
   advances the completed Swiss rounds, then starts seeded quarterfinals,

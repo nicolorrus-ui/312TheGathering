@@ -303,7 +303,7 @@ func (h *Hub) createRoom(options roomCreateOptions, host *Session) (*room.Room, 
 			source = protocol.AISourceForge
 		}
 		if options.practice {
-			if err := r.AddPassivePractice(); err != nil {
+			if err := r.AddPracticeOpponent(); err != nil {
 				return nil, protocol.RoomSnapshot{}, 0, nil, mapRoomError(err)
 			}
 		} else if source != "" {

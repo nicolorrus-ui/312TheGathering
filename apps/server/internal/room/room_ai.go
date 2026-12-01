@@ -5,21 +5,6 @@ package room
 
 import "hexproof/server/internal/protocol"
 
-// AddPassivePractice installs a server-owned seat with a deck of basics.
-// Forge owns its hand, draws and decisions like any other seat.
-func (r *Room) AddPassivePractice() error {
-	if err := r.AddForgeAI("easy"); err != nil {
-		return err
-	}
-	deck := protocol.DeckSelect{Name: "Practice basics", Format: r.Format, DeckFormat: r.DeckFormat,
-		Mainboard: []protocol.DeckCard{{Name: "Plains", Count: 60}}}
-	seated := &r.Seats[1]
-	seated.DisplayName = "Practice opponent"
-	r.Practice = true
-	seated.RegisteredDeck, seated.Deck, seated.Ready = &deck, &deck, true
-	return nil
-}
-
 // AddForgeAI reserves a room-owned controller before publication. Controller
 // identity is independent of transport membership and leaves room for future
 // separately authorized decision providers.
@@ -52,7 +37,7 @@ func (r *Room) ConfigureAI(connID string, request protocol.RoomAIConfigure) (Res
 	if r.Phase != protocol.RoomPhaseWaiting {
 		return Result{}, newError(protocol.ErrMatchStarted)
 	}
-	if !r.HasAI() || !protocol.ValidAIConfiguration(r.AISource, request.Difficulty) || len(r.Seats) != 2 {
+	if r.Practice || !r.HasAI() || !protocol.ValidAIConfiguration(r.AISource, request.Difficulty) || len(r.Seats) != 2 {
 		return Result{}, newError(protocol.ErrInvalidMessage)
 	}
 	if request.Deck != nil {
