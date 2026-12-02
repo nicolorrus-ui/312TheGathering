@@ -108,6 +108,12 @@
   .watch-layout[data-decks="true"] .duel { flex: 1 1 0; height: auto; }
 }
 
+@media (orientation: portrait) and (max-width: 570px) {
+  #root .topbar:has(~ .duel) { min-height: 0; padding-block: .18rem; row-gap: .15rem; }
+  #root .topbar:has(~ .duel) :is(.brand, .account > button) { min-height: 34px; padding-block: .2rem; }
+  .duel .zone-button { font-size: .71rem; padding-inline: .2rem; }
+}
+
 @media (orientation: portrait) and (max-width: 570px) and (max-height: 740px) {
   #root .duel > .table {
     grid-template-areas: "opponent top-hand" "opponent tools" "away away" "divide divide" "home home" "owner bottom-hand" "owner actions";

@@ -124,6 +124,14 @@ async function until(check, label, timeout = 15000) {
   throw new Error(`Timed out waiting for ${label}`);
 }
 
+function verifySideboard(peer, count) {
+  const seat = peer.game.players.find(player => player.name === peer.name).seat;
+  const zones = peer.game.zones.filter(zone => zone.zone === "sideboard");
+  assert.deepEqual(zones.map(zone => zone.ownerSeat), [seat]);
+  assert.equal(zones[0].count, count);
+  assert.deepEqual(zones[0].cards.map(card => card.identity.name), Array(count).fill("Mountain"));
+}
+
 function verifyPrivacy(peer) {
   const own = peer.game.players.find((player) => player.name === peer.name).seat;
   for (const zone of peer.game.zones) {
@@ -489,6 +497,7 @@ try {
   await Promise.all([selectDeck(host), selectDeck(guest)]);
   await startGuestFirst(host, guest);
   await until(() => host.game && guest.game, "guest-first Forge start", 60000);
+  for (const peer of [host, guest]) verifySideboard(peer, 2);
   const waiting = verifyCapacity ? await checkCapacityGate() : undefined;
   const answered = new Set();
   let gamesFinished = 0;
@@ -530,7 +539,10 @@ try {
         }
         await panel.getByRole("button", { name: "Ready for next game" }).click();
       }
-      await until(() => host.game?.gameId !== previousGameId, "next real Forge game", 35000);
+      await until(() => [host, guest].every(peer => peer.game?.gameId && peer.game.gameId !== previousGameId),
+        "next real Forge game", 35000);
+      verifySideboard(host, 1);
+      verifySideboard(guest, 2);
       await until(() => host.messages.some(({ type, payload }) => type === "game.snapshot" && payload.gameNumber === gamesFinished + 1 &&
         payload.startingSeat === winner), "Forge starts with the previous winner after loser chose draw");
     }

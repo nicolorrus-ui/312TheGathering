@@ -42,11 +42,18 @@ func TestProjectedCardMovesPreserveStackInstancesAndRedactPrivateEndpoints(t *te
 	}
 }
 
-func TestAnnouncedCastDoesNotIdentifyAnOpponentsHiddenHandCard(t *testing.T) {
+func TestAnnouncedCastRedactsPrivateSource(t *testing.T) {
+	for _, zone := range []string{"hand", "sideboard"} {
+		t.Run(zone, func(t *testing.T) { checkPrivateCastSource(t, zone) })
+	}
+}
+
+func checkPrivateCastSource(t *testing.T, zone string) {
+	t.Helper()
 	game := forgeRoomGame{gameID: "g", playerToSeat: map[int]int{0: 2, 1: 0}}
 	view := forge.GameView{GameID: "g", ActivePlayerID: "player-1", PriorityPlayerID: "player-0",
 		PendingCast: &forge.PendingCastView{ControllerID: "player-0", ID: "casting-7",
-			From:     forge.MoveEndView{Zone: "hand", PlayerID: "player-0", ObjectID: "card-42"},
+			From:     forge.MoveEndView{Zone: zone, PlayerID: "player-0", ObjectID: "card-42"},
 			Identity: forge.CardIdentityView{Name: "Exploration", SetCode: "USG", CardNumber: "250"}}}
 	owner, err := normalizeForgeSnapshotForSeat("ROOM", game, view, 2)
 	if err != nil || owner.PendingCast == nil || owner.PendingCast.From.ObjectID != "card-42" {
@@ -62,7 +69,7 @@ func TestAnnouncedCastDoesNotIdentifyAnOpponentsHiddenHandCard(t *testing.T) {
 		if seat == -1 {
 			result := rulesSpectatorSnapshot(snap, map[int]protocol.RulesGameSnapshot{2: owner}, true)
 			if result.PendingCast.From.ObjectID != "" {
-				t.Fatal("watching both hands identified the source in a private hand")
+				t.Fatal("watching both hands identified a private source object")
 			}
 		}
 	}

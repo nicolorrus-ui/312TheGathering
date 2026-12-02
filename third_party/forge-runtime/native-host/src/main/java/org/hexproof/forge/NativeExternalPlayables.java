@@ -46,7 +46,9 @@ final class NativeExternalPlayables {
         if (zone == ZoneType.Hand || zone == ZoneType.Battlefield || card.isImmutable()
                 || !NativeSnapshot.canSeeIdentity(card, viewer)) return;
         var operations = new LinkedHashSet<String>();
-        for (Player player : acting) permissions.collect(card, zone, player, operations);
+        for (Player player : acting) {
+            if (zone != ZoneType.Sideboard || player == viewer) permissions.collect(card, zone, player, operations);
+        }
         if (operations.isEmpty()) return;
         JsonObject entry = new JsonObject();
         String id = NativeSnapshot.cardId(card);

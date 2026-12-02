@@ -1714,9 +1714,17 @@ native input between confirmations.
 
 Native registration includes the player's current sideboard as a separate Forge
 deck section. Wish effects such as Karn, the Great Creator operate on that real
-section; sideboarding between games supplies the revised sections. Sideboard
-identities are never part of ordinary opponent/spectator publications. Only
-native selection/reveal decisions grant their intended temporary visibility.
+section. The seated owner's snapshot includes this game's sideboard zone and
+its current card objects, including an empty zone when all cards have left.
+Between-game sideboarding supplies the revised sections for the next game.
+An opponent or spectator does not receive this private zone. A broadcast's
+registered decklist remains a separate record of the list at game start.
+A rule or effect can separately authorize a player to look at or choose
+specific cards from another sideboard. Forge supplies those candidates in
+the applicable private decision. It also supplies the current legal
+actions for playing a sideboard card directly. Inspecting a sideboard card
+does not submit a decision. Once a card is revealed or moves, the usual
+visibility rules apply.
 
 Token printings use the edition's explicit token set code and collector number,
 not the parent set's ordinary-card numbering. Named token suffixes used only by

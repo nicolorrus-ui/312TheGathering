@@ -88,6 +88,7 @@ WebSocket. The decision fixture includes only the model seat's private hand.
 | `game-snapshot-opponent.json` | S -> C | Opponent gets their own hand while Alice's hand identities remain absent |
 | `rules-snapshot-owner.json` | S -> C | Normalized Forge projection with seat-mapped players and viewer-authorized card identities |
 | `rules-snapshot-external-playables.json` | S -> C | A prepared spell remains visible to its permission holder during the other player's priority |
+| `rules-snapshot-sideboard.json` | S -> C | A seated player sees their current sideboard and Forge's permission to play a land with Wish |
 | `rules-snapshot-live-spectator.json` | S -> C | Club live spectator view with each player's current main-deck library counts, including zero |
 | `rules-snapshot-pending-cast.json` | S -> C | An announced spell during payment, including the hand origin visible to its owner |
 | `rules-snapshot-card-moves.json` | S -> C | Anonymous opponent draw and a physical spell moving from hand through the stack to a public graveyard object |

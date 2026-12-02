@@ -121,6 +121,8 @@ async function check([label, width, height, home, away, watch, stack]) {
     const zones = fields.flatMap((entries, seat) => [{ zone: "battlefield", ownerSeat: seat, count: entries.length, cards: entries },
       { zone: "hand", ownerSeat: seat, count: 5, cards: !seat || watch ? ["Ponder", "Plains", "Lightning Bolt", "Birds of Paradise", "Brainstorm"]
         .map((name, i) => make(`hand-${seat}-${i}`, name, seat)) : [] }]);
+    if (!watch) zones.push({ zone: "sideboard", ownerSeat: 0, count: 1, cards: [make("reserve", "Forest", 0)] });
+    if (label === "narrow") zones.push({ zone: "command", ownerSeat: 0, count: 1, cards: [make("companion", "Jegantha, the Wellspring", 0)] });
     const game = { roomId, gameId, players, zones, turn: 7, activeSeat: 0, prioritySeat: 0, gameOver: false, step: "main1",
       stack: stack ? [{ id: "spell", controllerSeat: 1, identity: { name: "Swords to Plowshares" }, text: "Swords to Plowshares" }] : [] };
     const room = { roomId, name: "Club duel", phase: "started", seats: players.map(p => ({ occupied: true, displayName: p.name })),
@@ -164,6 +166,10 @@ async function check([label, width, height, home, away, watch, stack]) {
       await page.screenshot({ path: join(output, label + ".png"), animations: "disabled" });
     }
     if (width === 390 && !watch) {
+      await clickCenter(page, page.getByRole("button", { name: "Sideboard 1", exact: true }));
+      const contents = page.getByRole("region", { name: "Zone contents" });
+      await contents.getByRole("button", { name: "Forest", exact: true }).waitFor();
+      await contents.getByRole("button", { name: "Close" }).click();
       const open = page.getByRole("button", { name: "Show turn phases" });
       const stop = page.getByRole("button", { name: "My turn · Upkeep stop" });
       await open.click();

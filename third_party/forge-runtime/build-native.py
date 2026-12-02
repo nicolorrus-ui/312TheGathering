@@ -239,7 +239,7 @@ def build(source, output, upstream, *, standalone=False, preserved=None, env=Non
         profile = stage / "test-profile"
         profile.mkdir()
         scenarios = [(name, []) for name in (
-            "NativeProfileRegressionTest", "NativeSnapshotRegressionTest", "NativeDuelPolicyRegressionTest", "NativeAiRegressionTest",
+            "NativeProfileRegressionTest", "NativeSnapshotRegressionTest", "NativeSideboardRegressionTest", "NativeDuelPolicyRegressionTest", "NativeAiRegressionTest",
             "NativeCrashDiagnosticsRegressionTest",
             "NativeEldraziRegressionTest", "NativeDeckRegistrationRegressionTest", "NativeIsolationRegressionTest",
             "NativePrintingAliasRegressionTest",

@@ -7,6 +7,8 @@ import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { chromium } from "playwright-core";
 import { importDeck } from "./deck-import.mjs";
+import { checkCommandChaff, commandChaffDeck } from "./live-sideboard-opponent.mjs";
+import { checkBurningWish, checkCompanion, checkWish, sideboardCases } from "./live-sideboard.mjs";
 import { checkLoyalty } from "./live-loyalty.mjs";
 import { checkXAndAbility } from "./live-x-and-ability.mjs";
 import { checkRequiredSpellTargets } from "./live-required-spell-targets.mjs";
@@ -23,6 +25,8 @@ const url = process.env.CLUB_TEST_URL ?? "http://127.0.0.1:57320";
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM ?? "/usr/bin/chromium",
   args: ["--no-sandbox", "--disable-dev-shm-usage"] });
 const cases = {
+  ...sideboardCases,
+  commandChaff: commandChaffDeck,
   loyalty: "3 Mox Emerald\n2 Mountain\n2 Nissa, Voice of Zendikar\n2 Lava Dart",
   zoneTargets: "1 Mox Pearl\n1 Plains\n1 Mox Emerald\n1 Memnite\n1 Swords to Plowshares\n1 Pull from Eternity\n1 Reclaim",
   processorChoice: "2 Gustha's Scepter\n2 Scornful Egotist\n3 Mox Jet\n1 Wasteland Strangler",
@@ -273,6 +277,7 @@ async function gameCase(mode) {
     const profiles = mode === "legacyPriority" ? legacyPriorityProfiles(url) : undefined;
     const { seats, watch } = await start(contexts, cases[mode], profiles);
     const check = {
+      burningWish: checkBurningWish, wish: checkWish, companion: checkCompanion, commandChaff: checkCommandChaff,
       loyalty: checkLoyalty,
       requiredSpellTargets: checkRequiredSpellTargets,
       zoneTargets: checkZoneTargets, mixedZoneTargets: checkMixedZoneTargets, forcedGraveyardTarget: checkForcedGraveyardTarget,

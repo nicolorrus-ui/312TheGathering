@@ -204,12 +204,13 @@ public final class NativeDeckRegistrationRegressionTest {
         for (String variant : List.of("Limited", "Sealed", "Draft", "Cube")) {
             JsonObject request = config();
             request.addProperty("variant", variant);
-            for (JsonElement element : request.getAsJsonArray("players")) {
-                JsonObject player = element.getAsJsonObject();
+            String[] reserves = {"Grizzly Bears", "Silvercoat Lion"};
+            for (int seat = 0; seat < reserves.length; seat++) {
+                JsonObject player = request.getAsJsonArray("players").get(seat).getAsJsonObject();
                 JsonArray main = new JsonArray();
                 JsonArray side = new JsonArray();
                 for (int i = 0; i < 40; i++) main.add(NativeSession.object("name", "Forest"));
-                for (int i = 0; i < 44; i++) side.add(NativeSession.object("name", "Grizzly Bears"));
+                for (int i = 0; i < 44; i++) side.add(NativeSession.object("name", reserves[seat]));
                 player.add("deck", main);
                 player.add("sideboard", side);
             }
@@ -227,9 +228,11 @@ public final class NativeDeckRegistrationRegressionTest {
                             + player.getCardsIn(forge.game.zone.ZoneType.Hand).size() == 40,
                             "Limited library and hand no longer conserve the submitted deck");
                 }
-                check(!session.snapshot(1).contains("Grizzly Bears")
-                        && !session.snapshot(-1).contains("Grizzly Bears"),
-                        "Limited sideboard identities leaked before a public game action");
+                for (int seat = 0; seat < reserves.length; seat++) {
+                    String view = session.snapshot(seat);
+                    check(view.contains(reserves[seat]) && !view.contains(reserves[1 - seat])
+                            && !session.snapshot(-1).contains(reserves[seat]), "Limited sideboard privacy for seat " + seat);
+                }
             }
         }
     }

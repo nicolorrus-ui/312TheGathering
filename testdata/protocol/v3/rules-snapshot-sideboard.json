@@ -1,0 +1,21 @@
+{
+  "type": "rules.snapshot",
+  "seq": 21,
+  "payload": {
+    "roomId": "ABCDEF", "gameId": "ABCDEF-2", "turn": 3, "step": "main1", "activeSeat": 0, "prioritySeat": 0,
+    "players": [
+      {"seat": 0, "name": "Alice", "status": "playing", "life": 20, "counters": [], "manaPool": [], "commanders": []},
+      {"seat": 1, "name": "Bob", "status": "playing", "life": 20, "counters": [], "manaPool": [], "commanders": []}
+    ],
+    "zones": [
+      {"zone": "sideboard", "ownerSeat": 0, "count": 1, "cards": [
+        {"id": "card-19", "visible": true, "identity": {"name": "Mountain", "setCode": "M11", "collectorNumber": "242"}, "ownerSeat": 0, "controllerSeat": 0, "typeLine": "Basic Land — Mountain", "land": true, "counters": []}
+      ]}
+    ],
+    "externalPlayables": [
+      {"id": "card-19:12", "objectId": "card-19", "zone": "sideboard", "permissionSeat": 0, "operations": ["playLand"],
+       "card": {"id": "card-19", "visible": true, "identity": {"name": "Mountain", "setCode": "M11", "collectorNumber": "242"}, "ownerSeat": 0, "controllerSeat": 0, "typeLine": "Basic Land — Mountain", "land": true, "counters": []}}
+    ],
+    "stack": [], "gameOver": false
+  }
+}

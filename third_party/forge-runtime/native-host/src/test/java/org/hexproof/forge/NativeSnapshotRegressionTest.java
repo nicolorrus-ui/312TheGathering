@@ -132,7 +132,9 @@ public final class NativeSnapshotRegressionTest {
         for (JsonObject view : List.of(own, other, spectator)) {
             check(zone(view, 0, "library").getAsJsonArray("cards").isEmpty(), "unknown library exposed");
             check(zone(view, 0, "library").get("count").getAsInt() == 2, "library count lost");
-            assertAbsent(view, "Force of Will", "Time Walk", "Demonic Tutor", "Phage the Untouchable", "Exalted Angel", "PRIVATE_PRINTING_MARKER");
+            if (view == other) check(zone(view, 1, "sideboard").toString().contains("Force of Will"), "owner's sideboard missing");
+            else assertAbsent(view, "Force of Will");
+            assertAbsent(view, "Time Walk", "Demonic Tutor", "Phage the Untouchable", "Exalted Angel", "PRIVATE_PRINTING_MARKER");
             check(view.getAsJsonArray("stack").size() == 3, "stack objects omitted");
             JsonArray stack = view.getAsJsonArray("stack");
             JsonObject first = stack.get(0).getAsJsonObject();

@@ -66,6 +66,9 @@ final class NativeSnapshot {
         for (Player player : players) {
             playerViews.add(player(game, player));
             for (ZoneType zone : ZONES) zones.add(zone(game, player, zone, viewingPlayer, knowledge, external));
+            // A sideboard is outside the game. Even control of another player's
+            // turn doesn't allow inspecting it. Omit its count and IDs as well.
+            if (player == viewingPlayer) zones.add(zone(game, player, ZoneType.Sideboard, viewingPlayer, knowledge, external));
         }
         result.add("players", playerViews);
         result.add("zones", zones);
@@ -197,6 +200,7 @@ final class NativeSnapshot {
     }
 
     private static boolean canSee(Card card, Player viewer) {
+        if (card.isInZone(ZoneType.Sideboard)) return viewer == card.getOwner();
         if (viewer != null) return card.getView().canBeShownTo(viewer.getView());
         ZoneType zone = card.getZone() == null ? null : card.getZone().getZoneType();
         if (zone == ZoneType.Hand || zone == ZoneType.Library) return NativePublicVisibility.isPubliclyShown(card);
