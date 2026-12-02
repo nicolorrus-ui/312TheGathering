@@ -67,7 +67,7 @@ export async function checkCommandChaff(ctx) {
   await privateViews(ctx);
   const dialog = actor.page.locator(".decision");
   const forest = dialog.getByRole("button", { name: "Forest", exact: true });
-  await forest.waitFor();
+  await forest.locator('[data-art-name="Forest"]').waitFor();
   assert(await forest.isDisabled(), "the land can be inspected but never chosen");
   for (const card of legal) await dialog.locator(`[data-choice-id="${card.id}"]`).waitFor();
   for (const other of [opponent, ctx.watch]) {
