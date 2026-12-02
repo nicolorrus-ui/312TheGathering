@@ -227,7 +227,10 @@ Burning Wish opens a choice of eligible cards. An effect such as Wish lets
 you play a card directly from the sideboard this turn. Use the card when
 Forge offers the action, then choose targets and pay costs as usual. The
 viewer follows cards as they leave and shows the updated sideboard after
-between-game changes.
+between-game changes. If an effect lets you look at an opponent's
+sideboard, Forge opens a private card picker. Command the Chaff shows the
+whole sideboard and lets you cast an eligible spell without paying its mana
+cost. Basic lands appear as read-only cards in that picker.
 
 During **Declare attackers**, click a creature on the battlefield. If it has
 one legal defender the board assigns it immediately. With multiple defenders,

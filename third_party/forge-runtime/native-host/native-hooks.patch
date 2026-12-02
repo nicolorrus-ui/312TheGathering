@@ -1173,7 +1173,7 @@ index 99ecf84182277f1d85d821ac67185135e6d2347d..7b2d3675c4ad685080bc6d1edbcc2351
                          source.getTranslatedName() + " - " +
                                  Localizer.getInstance().getMessage("lblRevealingCardFrom"));
 diff --git a/forge-game/src/main/java/forge/game/ability/effects/PlayEffect.java b/forge-game/src/main/java/forge/game/ability/effects/PlayEffect.java
-index 6cc5a12dbe9be2b5ed9755d8c0993d8d8b37d825..3a828937c56d195028f260e82e027ea11f47bd6a 100644
+index 6cc5a12dbe9be2b5ed9755d8c0993d8d8b37d825..2e758d8f1d8b6b61c1694b68354963c88e467a64 100644
 --- a/forge-game/src/main/java/forge/game/ability/effects/PlayEffect.java
 +++ b/forge-game/src/main/java/forge/game/ability/effects/PlayEffect.java
 @@ -23,6 +23,7 @@
@@ -1184,7 +1184,15 @@ index 6cc5a12dbe9be2b5ed9755d8c0993d8d8b37d825..3a828937c56d195028f260e82e027ea1
  import forge.game.card.CardZoneTable;
  import forge.game.cost.Cost;
  import forge.game.cost.CostDiscard;
-@@ -111,9 +112,13 @@
+@@ -30,6 +31,7 @@
+ import forge.game.cost.CostReveal;
+ import forge.game.keyword.Keyword;
+ import forge.game.mana.ManaCostBeingPaid;
++import forge.game.player.DelayedReveal;
+ import forge.game.player.Player;
+ import forge.game.replacement.ReplacementEffect;
+ import forge.game.replacement.ReplacementHandler;
+@@ -111,9 +113,13 @@
  
          if (sa.hasParam("Valid")) {
              List<ZoneType> zones = sa.hasParam("ValidZone") ? ZoneType.listValueOf(sa.getParam("ValidZone")) : List.of(ZoneType.Hand);
@@ -1200,6 +1208,47 @@ index 6cc5a12dbe9be2b5ed9755d8c0993d8d8b37d825..3a828937c56d195028f260e82e027ea1
              }
          } else if (sa.hasParam("AnySupportedCard")) {
              final String valid = sa.getParam("AnySupportedCard");
+@@ -192,11 +198,21 @@
+             return;
+         }
+ 
++        // The effect can authorize looking at more outside cards than it allows
++        // to be played. Carry both sets in one private decision, even if none qualify.
++        DelayedReveal outsideLook = null;
++        if (!showCards.isEmpty() && showCards.getFirst().isInZone(ZoneType.Sideboard)) {
++            outsideLook = new DelayedReveal(showCards, ZoneType.Sideboard, showCards.getFirst().getOwner().getView());
++        }
+         Predicate<SpellAbility> validSA;
+         if (sa.hasParam("ValidSA")) {
+             validSA = SpellAbilityPredicates.isValid(sa.getParam("ValidSA").split(","), controller, source, sa);
+             tgtCards.removeIf(c -> AbilityUtils.getSpellsFromPlayEffect(c, controller, CardStateName.Original, false, validSA).isEmpty());
+             if (tgtCards.isEmpty()) {
++                if (outsideLook != null) {
++                    controller.getController().chooseSingleEntityForEffect(tgtCards, outsideLook, sa,
++                            Localizer.getInstance().getMessage("lblSelectCardToPlay"), true, null, null);
++                }
+                 return;
+             }
+         } else {
+@@ -220,7 +236,7 @@
+             controller.addController(controlledByTimeStamp, controlledByPlayer);
+         }
+ 
+-        boolean singleOption = tgtCards.size() == 1 && amount == 1 && optional;
++        boolean singleOption = outsideLook == null && tgtCards.size() == 1 && amount == 1 && optional;
+         Map<String, Object> params = hasTotalCMCLimit ? new HashMap<>() : null;
+ 
+         Map<AbilityKey, Object> moveParams = AbilityKey.newMap();
+@@ -240,7 +256,8 @@
+             }
+ 
+             controller.getController().tempShowCards(showCards);
+-            Card tgtCard = controller.getController().chooseSingleEntityForEffect(tgtCards, sa, Localizer.getInstance().getMessage("lblSelectCardToPlay"), !singleOption && optional, params);
++            Card tgtCard = controller.getController().chooseSingleEntityForEffect(tgtCards, outsideLook, sa,
++                    Localizer.getInstance().getMessage("lblSelectCardToPlay"), !singleOption && optional, null, params);
+             controller.getController().endTempShowCards();
+             if (tgtCard == null) {
+                 break;
 diff --git a/forge-game/src/main/java/forge/game/ability/effects/RevealEffect.java b/forge-game/src/main/java/forge/game/ability/effects/RevealEffect.java
 index 79a21ba1985b0a1c1bab1e1c3a8c0302cbf1e30c..3dc44f7621e44d72bae1e9159053bf81863b2fd1 100644
 --- a/forge-game/src/main/java/forge/game/ability/effects/RevealEffect.java
@@ -3343,7 +3392,7 @@ index 031f63d579b845f46fce14c70950b4f5a96b104d..4539861c80ad78360f871c9bd2b584e1
              inp.setCancelAllowed(true);
              inp.showAndWait();
 diff --git a/forge-gui/src/main/java/forge/player/PlayerControllerHuman.java b/forge-gui/src/main/java/forge/player/PlayerControllerHuman.java
-index 1b4edcb43c0e71f7ce330a215f50f1abbed4b2ad..f5b2a98e24c7c5ae01fe50388bef2b4bc02c7fb7 100644
+index 1b4edcb43c0e71f7ce330a215f50f1abbed4b2ad..e2795f84224a2f057237532aed6ffd3b70c82f63 100644
 --- a/forge-gui/src/main/java/forge/player/PlayerControllerHuman.java
 +++ b/forge-gui/src/main/java/forge/player/PlayerControllerHuman.java
 @@ -190,6 +190,15 @@ public class PlayerControllerHuman extends PlayerController implements IGameCont
@@ -3392,7 +3441,7 @@ index 1b4edcb43c0e71f7ce330a215f50f1abbed4b2ad..f5b2a98e24c7c5ae01fe50388bef2b4b
      @Override
      public <T extends GameEntity> T chooseSingleEntityForEffect(final FCollectionView<T> optionList,
                                                                  final DelayedReveal delayedReveal, final SpellAbility sa, final String title, final boolean isOptional,
-@@ -597,14 +611,15 @@ public class PlayerControllerHuman extends PlayerController implements IGameCont
+@@ -597,19 +611,21 @@ public class PlayerControllerHuman extends PlayerController implements IGameCont
              }
              return null;
          }
@@ -3410,7 +3459,14 @@ index 1b4edcb43c0e71f7ce330a215f50f1abbed4b2ad..f5b2a98e24c7c5ae01fe50388bef2b4b
          if (delayedReveal != null) {
              tempShow(delayedReveal.getCards());
          }
-@@ -649,7 +664,7 @@ public class PlayerControllerHuman extends PlayerController implements IGameCont
+ 
+-        if (useSelectCardsInput(optionList, sa)) {
++        if ((delayedReveal == null || !delayedReveal.getZone().contains(ZoneType.Sideboard))
++                && useSelectCardsInput(optionList, sa)) {
+             final InputSelectEntitiesFromList<T> input = new InputSelectEntitiesFromList<>(this, 1, 1,
+                     optionList, sa);
+             input.setCancelAllowed(isOptional);
+@@ -649,7 +665,7 @@ public class PlayerControllerHuman extends PlayerController implements IGameCont
              tempShow(delayedReveal.getCards());
          }
  
@@ -3419,7 +3475,7 @@ index 1b4edcb43c0e71f7ce330a215f50f1abbed4b2ad..f5b2a98e24c7c5ae01fe50388bef2b4b
          if (useSelectCardsInput(optionList, sa)) {
              final InputSelectEntitiesFromList<T> input = new InputSelectEntitiesFromList<>(this, min, max, optionList, sa);
              input.setCancelAllowed(min == 0);
-@@ -1217,7 +1232,7 @@ public class PlayerControllerHuman extends PlayerController implements IGameCont
+@@ -1217,7 +1233,7 @@ public class PlayerControllerHuman extends PlayerController implements IGameCont
                      reveal(delayedReveal);
                  }
              }
@@ -3428,7 +3484,7 @@ index 1b4edcb43c0e71f7ce330a215f50f1abbed4b2ad..f5b2a98e24c7c5ae01fe50388bef2b4b
              if (selectFromDisplay) {
                  final InputSelectCardsFromList inp = new InputSelectCardsFromList(this, min, max, valid, sa);
                  inp.setMessage(String.format(localizer.getMessage("lblChooseMinCardToDiscard"), optional ? max : min));
-@@ -1576,20 +1591,15 @@ public class PlayerControllerHuman extends PlayerController implements IGameCont
+@@ -1576,20 +1592,15 @@ public class PlayerControllerHuman extends PlayerController implements IGameCont
  
      @Override
      public boolean mulliganKeepHand(final Player mulliganingPlayer, int cardsToReturn) {

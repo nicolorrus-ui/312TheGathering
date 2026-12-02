@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { controls } from "./live-duel-efficiency.mjs";
 
 // Any opening seven contain a Chaff, an Academy, and at least three Sapphires.
-export const commandChaffDeck = "4 Mox Sapphire\n2 Tolarian Academy\n2 Command the Chaff\n\nSideboard\n1 Platinum Angel\n1 Ornithopter";
+export const commandChaffDeck = "4 Mox Sapphire\n2 Tolarian Academy\n2 Command the Chaff\n\nSideboard\n1 Platinum Angel\n1 Ornithopter\n1 Forest";
 
 const chaff = "Command the Chaff", angel = "Platinum Angel";
 const name = card => card.identity?.name;
@@ -31,7 +31,7 @@ export async function checkCommandChaff(ctx) {
   await privateViews(ctx);
   const ownIds = sideboard(actor).cards.map(c => c.id);
   const theirCards = sideboard(opponent).cards;
-  assert.equal(theirCards.length, 2);
+  assert.equal(theirCards.length, 3);
   assert(theirCards.every(c => !ownIds.includes(c.id)));
 
   while (ctx.zone(actor, "hand").some(c => name(c) === "Mox Sapphire")) {
@@ -40,6 +40,12 @@ export async function checkCommandChaff(ctx) {
   }
   await play(actor, "Tolarian Academy");
   await advance(p => p === actor && ownMain(p), "Academy on the battlefield");
+  // A real land drop remains available, so it cannot be the reason Forest is read-only.
+  const openingTurn = actor.game.turn;
+  await progress(actor);
+  await advance(p => p === actor && ownMain(p) && p.game.turn > openingTurn, "a new turn with an unused land drop");
+  const secondAcademy = ctx.zone(actor, "hand").find(c => name(c) === "Tolarian Academy");
+  assert(secondAcademy && actor.prompt.options.some(o => o.cardId === secondAcademy.id && o.kind === "playLand"));
   await play(actor, chaff);
   const chooser = await advance(p => p.prompt.kind === "chooseCards", "private choice from the targeted sideboard", {
     onOther: async p => {
@@ -53,11 +59,16 @@ export async function checkCommandChaff(ctx) {
   });
   assert.equal(chooser, actor);
   const legal = actor.prompt.cards.filter(c => !c.readOnly);
-  assert.deepEqual(legal.map(c => c.id).sort(), theirCards.map(c => c.id).sort());
+  assert.deepEqual(actor.prompt.cards.map(c => c.name).sort(), theirCards.map(name).sort(), "the caster sees the whole opposing sideboard");
+  assert.deepEqual(legal.map(c => c.id).sort(), theirCards.filter(c => name(c) !== "Forest").map(c => c.id).sort(),
+    "Command can cast a spell but cannot play a land");
   const selected = legal.find(c => c.name === angel);
   assert(selected);
   await privateViews(ctx);
   const dialog = actor.page.locator(".decision");
+  const forest = dialog.getByRole("button", { name: "Forest", exact: true });
+  await forest.waitFor();
+  assert(await forest.isDisabled(), "the land can be inspected but never chosen");
   for (const card of legal) await dialog.locator(`[data-choice-id="${card.id}"]`).waitFor();
   for (const other of [opponent, ctx.watch]) {
     assert.equal(await other.page.locator(".decision [data-choice-id]").count(), 0);
@@ -74,11 +85,11 @@ export async function checkCommandChaff(ctx) {
   await advance(p => p === actor && ownMain(p) && ctx.zone(p, "battlefield").some(card =>
     name(card) === angel && card.ownerSeat === opponent.seat && card.controllerSeat === actor.seat), "opposing card resolves under caster's control");
   await ctx.until(() => ctx.watch.game.zones.some(z => z.zone === "battlefield" && z.ownerSeat === actor.seat && z.cards.some(c => name(c) === angel)) &&
-    sideboard(opponent).count === 1, "spectator sees the permanent and the owner's private zone updates");
+    sideboard(opponent).count === 2, "spectator sees the permanent and the owner's private zone updates");
   assert.deepEqual(sideboard(actor).cards.map(c => c.id), ownIds);
-  assert.deepEqual(sideboard(opponent).cards.map(name), ["Ornithopter"]);
+  assert.deepEqual(sideboard(opponent).cards.map(name).sort(), ["Forest", "Ornithopter"]);
   assert(ctx.zone(actor, "exile").some(c => name(c) === chaff));
   await privateViews(ctx);
   assert.equal(await actor.page.locator(".decision [data-choice-id]").count(), 0);
-  console.log("PASS Command the Chaff privately offered the opponent's two distinct objects, cast Platinum Angel, and left its owner with one private card");
+  console.log("PASS Command the Chaff privately offered the opposing spells, showed Forest read-only, and cast Platinum Angel under the correct controller");
 }
