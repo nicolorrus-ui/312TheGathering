@@ -170,6 +170,7 @@ type StackObjectView struct {
 	Identity     CardIdentityView  `json:"identity"`
 	Text         string            `json:"text"`
 	Targets      []StackTargetView `json:"targets,omitempty"`
+	Affected     []StackTargetView `json:"affected,omitempty"`
 }
 
 type StackTargetView struct {

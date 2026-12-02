@@ -32,6 +32,8 @@ import forge.localinstance.properties.ForgePreferences;
 import forge.model.FModel;
 import forge.player.LobbyPlayerHuman;
 import java.util.List;
+import java.util.HashSet;
+import java.util.Set;
 
 /** Synthetic boards exercise projection/privacy; no full-game coverage is claimed. */
 public final class NativeSnapshotRegressionTest {
@@ -45,7 +47,97 @@ public final class NativeSnapshotRegressionTest {
             });
             run();
             externalPermissions();
+            effectRecipients();
         }
+    }
+
+    private static void effectRecipients() {
+        Game game = new Match(new GameRules(GameType.Constructed), List.of(
+                new RegisteredPlayer(new Deck()).setPlayer(new LobbyPlayerHuman("A")),
+                new RegisteredPlayer(new Deck()).setPlayer(new LobbyPlayerHuman("B"))), "effect-recipients").createGame();
+        Player a = game.getPlayers().get(0), b = game.getPlayers().get(1);
+        game.setAge(GameStage.Play);
+        game.setStartingPlayer(a);
+        game.getPhaseHandler().devModeSet(PhaseType.MAIN1, a, false, 2);
+        Card bear = card(game, a, "Grizzly Bears", ZoneType.Battlefield);
+        Card faceDown = card(game, b, "Willbender", ZoneType.Battlefield);
+        faceDown.turnFaceDown(true);
+        card(game, a, "Willbender", ZoneType.Hand);
+        Card myr = card(game, a, "Darksteel Myr", ZoneType.Battlefield);
+        card(game, a, "Island", ZoneType.Battlefield);
+        Card wrath = card(game, a, "Wrath of God", ZoneType.Stack);
+        putEffect(game, a, wrath.getFirstSpellAbility());
+        String faceDownId = NativeSnapshot.cardId(faceDown);
+        for (int seat : List.of(-1, 0, 1)) {
+            checkRecipients(game, seat, Set.of(faceDownId, NativeSnapshot.cardId(bear)));
+        }
+        var saved = NativeSnapshot.capture(game, "effects", -1, a);
+        check(saved.equals(NativeSnapshot.capture(game, "effects", -1, a)) && bear.isInPlay()
+                && a.getLife() == b.getLife(), "Publishing effects changed the game");
+        assertAbsent(saved, "Willbender");
+        b.getZone(ZoneType.Battlefield).remove(faceDown);
+        b.getZone(ZoneType.Graveyard).add(faceDown);
+        checkRecipients(game, -1, Set.of(NativeSnapshot.cardId(bear)));
+        game.getStack().remove(game.getStack().peek());
+
+        Card blast = card(game, b, "Steam Blast", ZoneType.Stack);
+        putEffect(game, b, blast.getFirstSpellAbility());
+        checkRecipients(game, -1, Set.of("player-0", "player-1", NativeSnapshot.cardId(bear), NativeSnapshot.cardId(myr)));
+        game.getStack().remove(game.getStack().peek());
+        for (Player caster : List.of(a, b)) {
+            Card sizzle = card(game, caster, "Sizzle", ZoneType.Stack);
+            putEffect(game, caster, sizzle.getFirstSpellAbility());
+            checkRecipients(game, -1, Set.of(NativeSnapshot.playerId(game, caster == a ? b : a)));
+            game.getStack().remove(game.getStack().peek());
+        }
+        Card bolt = card(game, a, "Lightning Bolt", ZoneType.Stack);
+        SpellAbility targeted = bolt.getFirstSpellAbility();
+        targeted.getTargets().add(b);
+        putEffect(game, a, targeted);
+        JsonObject targetedView = NativeSnapshot.capture(game, "effects", -1, a).getAsJsonArray("stack").get(0).getAsJsonObject();
+        check(!targetedView.has("affected") && targetedView.getAsJsonArray("targets").size() == 1
+                && targetedView.getAsJsonArray("targets").get(0).getAsJsonObject().get("id").getAsString().equals("player-1"),
+                "Targeted damage was conflated with a defined recipient");
+        game.getStack().remove(game.getStack().peek());
+        Card draw = card(game, a, "Vision Skeins", ZoneType.Stack);
+        putEffect(game, a, draw.getFirstSpellAbility());
+        checkRecipients(game, -1, Set.of("player-0", "player-1"));
+        draw.turnFaceDown(true);
+        checkRecipients(game, -1, Set.of());
+        game.getStack().remove(game.getStack().peek());
+        Card conditional = card(game, b, "Wrath of the Skies", ZoneType.Stack);
+        putEffect(game, b, conditional.getFirstSpellAbility());
+        checkRecipients(game, -1, Set.of()); // energy and payment are decided on resolution.
+        game.getStack().remove(game.getStack().peek());
+
+        Card warden = card(game, b, "Soul Warden", ZoneType.Battlefield);
+        var gain = warden.getTriggers().getFirst();
+        putEffect(game, b, new forge.game.trigger.WrappedAbility(gain, gain.ensureAbility(), null));
+        checkRecipients(game, -1, Set.of("player-1"));
+        game.getStack().remove(game.getStack().peek());
+        Card swiftspear = card(game, b, "Monastery Swiftspear", ZoneType.Battlefield);
+        var trigger = swiftspear.getTriggers().getFirst();
+        var prowess = new forge.game.trigger.WrappedAbility(trigger, trigger.getOverridingAbility(), null);
+        putEffect(game, b, prowess);
+        checkRecipients(game, -1, Set.of(NativeSnapshot.cardId(swiftspear)));
+        game.getStack().remove(game.getStack().peek());
+        check(NativeSnapshot.capture(game, "effects", -1, a).getAsJsonArray("stack").isEmpty(), "Effect survived departure");
+        System.out.println("PASS native public effect recipients: mass destruction, both players, prowess, live objects and private/conditional scopes");
+    }
+
+    private static void putEffect(Game game, Player player, SpellAbility ability) {
+        ability.setActivatingPlayer(player);
+        game.getStack().add(ability);
+    }
+
+    private static void checkRecipients(Game game, int viewer, Set<String> expected) {
+        JsonObject item = NativeSnapshot.capture(game, "effects", viewer, game.getPlayers().get(0))
+                .getAsJsonArray("stack").get(0).getAsJsonObject();
+        Set<String> received = new HashSet<>();
+        if (item.has("affected")) for (var reference : item.getAsJsonArray("affected")) {
+            received.add(reference.getAsJsonObject().get("id").getAsString());
+        }
+        check(received.equals(expected) && item.getAsJsonArray("targets").isEmpty(), "Wrong non-target recipients " + item);
     }
 
     static void run() {

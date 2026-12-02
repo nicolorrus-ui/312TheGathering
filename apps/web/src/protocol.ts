@@ -25,7 +25,11 @@ export type ExternalPlayable = {
 export type MoveEndpoint = { zone: string; seat: number; objectId?: string };
 export type CardMove = { id: number; castId?: string; from: MoveEndpoint; to: MoveEndpoint };
 export type PendingCast = { id: string; controllerSeat: number; from: MoveEndpoint; identity: Identity };
-export type StackObject = { id: string; copy?: boolean; castId?: string; sourceId?: string; identity: Identity; text: string; controllerSeat: number };
+export type StackTarget = { kind: "player"; seat: number; label?: string } | { kind: "card" | "spell"; objectId: string; label?: string };
+export type StackObject = {
+  id: string; copy?: boolean; castId?: string; sourceId?: string; identity: Identity; text: string; controllerSeat: number;
+  targets?: StackTarget[]; affected?: StackTarget[];
+};
 export type Snapshot = {
   roomId: string; gameId: string; turn: number; step: string; activeSeat: number; prioritySeat: number;
   rawStep?: string; stepId?: number; phaseId?: number; phase?: string;

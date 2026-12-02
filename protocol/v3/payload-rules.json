@@ -172,7 +172,8 @@
         {"name": "ownerSeat", "type": "integer", "required": true},
         {"name": "identity", "type": "object", "required": true, "ref": "RulesCardIdentity"},
         {"name": "text", "type": "string", "required": true},
-        {"name": "targets", "type": "array", "required": false, "items": {"type": "object", "ref": "RulesStackTarget"}}
+        {"name": "targets", "type": "array", "required": false, "items": {"type": "object", "ref": "RulesStackTarget"}},
+        {"name": "affected", "type": "array", "required": false, "items": {"type": "object", "ref": "RulesStackTarget"}}
       ]
     },
     {

@@ -765,6 +765,10 @@ targets. The host omits hidden or departed card objects; the server rejoins each
 reference against the same viewer's zones, stack or mapped players. Anonymous
 public objects retain an ID with an empty label. Neither target relationships
 nor their IDs grant visibility or authorize a rules response.
+For a public untargeted effect, the optional `affected` list identifies players
+and battlefield objects that its current public scope covers. Forge supplies
+this list separately from chosen targets. An omitted list supplies no
+information about the outcome of resolution.
 
 The stack exposes a target button for every published relationship. Selecting
 one scrolls to and highlights the exact battlefield or stack object, or highlights

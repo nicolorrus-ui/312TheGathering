@@ -15,7 +15,7 @@ type Anchor = { point: Point; element?: HTMLElement; art?: string };
 type Scene = { focus: Set<string>; projections: Map<string, Anchor>; cards: Map<string, ObjectView>; objects: Map<string, Anchor>; zones: Map<string, Anchor> };
 type AbilityOrigin = ObjectView & { anchor?: Anchor };
 type Leg = Pick<CardMove, "from" | "to" | "castId"> & { restoreGrant?: boolean };
-type Flight = { id: number; ghost: HTMLElement; animation: Animation; landing: Anchor; key?: string;
+type Flight = { id: number; ghost: HTMLElement; animation: Animation; landing: Anchor; key?: string; refit?: () => void;
   face?: SurfaceCard; art?: string; grant?: ExternalPlayable; entering?: HTMLElement; abilitySourceId?: string };
 type Props = { game: Snapshot; online: boolean; pending?: PendingCast; prompt?: Prompt; locked?: boolean };
 
@@ -141,6 +141,9 @@ export class CardMovements extends Component<Props, unknown, Scene | null> {
   private disposed = false;
   private awaitingSnapshot = false;
   private flights = new Set<Flight>();
+  private fieldResize = new ResizeObserver(() => {
+    for (const flight of this.flights) flight.refit?.();
+  });
   private departed = new Map<string, AbilityOrigin>();
   private reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
 
@@ -149,6 +152,7 @@ export class CardMovements extends Component<Props, unknown, Scene | null> {
     this.lastMove = watermark(this.props.game);
     this.awaitingSnapshot = !this.props.online;
     this.reduced.addEventListener("change", this.clear);
+    this.layer.current?.parentElement?.querySelectorAll(".battlefield").forEach(field => this.fieldResize.observe(field));
     window.addEventListener("resize", this.clear);
     document.addEventListener("visibilitychange", this.clear);
     document.addEventListener("scroll", this.onScroll, true);
@@ -157,6 +161,7 @@ export class CardMovements extends Component<Props, unknown, Scene | null> {
   componentWillUnmount() {
     this.disposed = true;
     this.clear();
+    this.fieldResize.disconnect();
     this.reduced.removeEventListener("change", this.clear);
     window.removeEventListener("resize", this.clear);
     document.removeEventListener("visibilitychange", this.clear);
@@ -220,7 +225,10 @@ export class CardMovements extends Component<Props, unknown, Scene | null> {
             ? { from: origin, to: move.to } : move);
           if (!moves.some((move) => move.from === origin)) {
             for (const flight of this.flights) {
-              if (flight.key === origin.objectId) flight.key = stackId;
+              if (flight.key === origin.objectId) {
+                flight.key = stackId;
+                flight.ghost.dataset.motionToId = stackId;
+              }
             }
           }
         } else {
@@ -337,6 +345,7 @@ export class CardMovements extends Component<Props, unknown, Scene | null> {
     ghost.className = "moving-card";
     ghost.dataset.from = start.zone;
     ghost.dataset.to = end.zone;
+    if (end.objectId) ghost.dataset.motionToId = end.objectId;
     const visible = source.identity?.name && destination.identity?.name &&
       path.every((leg) => leg.from.objectId && leg.to.objectId);
     const grant = source.grant ?? destination.grant;
@@ -348,16 +357,27 @@ export class CardMovements extends Component<Props, unknown, Scene | null> {
     if (delay) ghost.style.opacity = "0";
     layer.append(ghost);
     if (start.objectId && (!ability || source.anchor.element?.classList.contains("card-release"))) finishCardRelease(layer, start.objectId);
-    const animation = ghost.animate(stops.map(({ x, y, width, transform }) => ({
+    const frames = () => stops.map(({ x, y, width, transform }) => ({
       transform: transform ?? `translate3d(${x - width / 2}px,${y - width * .7}px,0) scale(${width / 70})`,
       opacity: 1, easing: "cubic-bezier(.22,.65,.24,1)",
-    })), { duration: Math.min(cardPhysics.zoneMaxDuration, (stops.length - 1) * cardPhysics.zoneLegDuration), delay, fill: delay ? "forwards" : "both" });
+    }));
+    const animation = ghost.animate(frames(), { duration: Math.min(cardPhysics.zoneMaxDuration, (stops.length - 1) * cardPhysics.zoneLegDuration), delay, fill: delay ? "forwards" : "both" });
+    // Battlefield fit can resize both rows one layout pass after a permanent arrives.
+    // Keep the landing and its waiting ETB departure at the same physical card.
+    const arriving = end.zone === "battlefield" && landing.element?.matches(".table-card") ? landing.element : undefined;
+    const departing = delay && start.zone === "battlefield" && source.anchor.element?.matches(".table-card") ? source.anchor.element : undefined;
+    const refit = arriving || departing ? () => {
+      if (arriving?.isConnected) stops[stops.length - 1] = releasedPoint(arriving);
+      else if (departing?.isConnected && Number(animation.currentTime ?? 0) <= delay) stops[0] = releasedPoint(departing);
+      else return;
+      (animation.effect as KeyframeEffect).setKeyframes(frames());
+    } : undefined;
     // Moving into the graveyard/exile can also create a grant. Fly to the
     // real zone, then let the projection enter from its usual left edge.
     const entering = end.objectId && destination.grant && !before.cards.get(end.objectId)?.grant
       ? after.projections.get(end.objectId)?.element : undefined;
     entering?.setAttribute("data-arriving", "");
-    const flight = { id: ++this.sequence, ghost, animation, landing, key: end.objectId, face, art, grant, entering, abilitySourceId: ability?.id };
+    const flight = { id: ++this.sequence, ghost, animation, landing, key: end.objectId, face, art, grant, entering, abilitySourceId: ability?.id, refit };
     landing.element?.setAttribute("data-arriving", "");
     this.flights.add(flight);
     this.forceUpdate();
