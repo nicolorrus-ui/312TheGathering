@@ -64,12 +64,15 @@ export function SpellStack({ objects, targets, targetIds, max, hoverCard, toggle
             const canSelect = target && !target.selected && (selected || max === 1 || targetIds.length < max);
             const face = object.identity?.name ? imageIdentity(object.identity, object.copy) : undefined;
             const label = face?.name || object.text;
+            const targetNames = object.targets?.map(target => target.label).filter(Boolean).join(", ");
+            const affectedNames = object.affected?.map(recipient => recipient.label).filter(Boolean).join(", ");
             // Forge sends the next object to resolve first. Keep this order for keyboard navigation,
             // and paint each older card underneath it with a visible, clickable edge.
             return <button key={(object.renderKey ?? object.id) + (face ? cardArtURL(face) : "")} type="button" data-stack-id={object.id}
               data-pending={object.pending || undefined}
               style={{ "--stack-depth": depth, zIndex: objects.length - depth } as CSSProperties}
-              title={object.text} aria-label={label} aria-description={[object.copy && "Copy", object.text !== label && object.text].filter(Boolean).join(". ") || undefined}
+              title={object.text} aria-label={label} aria-description={[object.copy && "Copy", object.text !== label && object.text,
+                targetNames && `Targets ${targetNames}`, affectedNames && `Affects ${affectedNames}`].filter(Boolean).join(". ") || undefined}
               aria-pressed={target ? selected : undefined} data-actionable={Boolean(canSelect)}
               onMouseEnter={(event) => hoverCard(face, event.currentTarget)} onMouseLeave={() => hoverCard()}
               onFocus={(event) => { if (event.currentTarget.matches(":focus-visible")) hoverCard(face, event.currentTarget); }}

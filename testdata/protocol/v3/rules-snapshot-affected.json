@@ -1,0 +1,23 @@
+{
+  "type": "rules.snapshot",
+  "seq": 9,
+  "payload": {
+    "roomId": "ABCDEF", "gameId": "ABCDEF-1", "turn": 4, "step": "main1", "activeSeat": 0, "prioritySeat": 1,
+    "players": [
+      {"seat": 0, "name": "Alice", "status": "playing", "life": 20, "counters": [], "manaPool": [], "commanders": []},
+      {"seat": 1, "name": "Bob", "status": "playing", "life": 20, "counters": [], "manaPool": [], "commanders": []}
+    ],
+    "zones": [
+      {"zone": "battlefield", "ownerSeat": 1, "count": 2, "cards": [
+        {"id": "bear", "visible": true, "identity": {"name": "Grizzly Bears", "setCode": "10E", "collectorNumber": "268"}, "ownerSeat": 1, "controllerSeat": 1, "creature": true, "counters": []},
+        {"id": "morph", "visible": false, "faceDown": true, "ownerSeat": 1, "controllerSeat": 1, "creature": true, "counters": []}
+      ]}
+    ],
+    "stack": [
+      {"id": "stack-8", "sourceId": "wrath", "controllerSeat": 0, "ownerSeat": 0,
+       "identity": {"name": "Wrath of God", "setCode": "10E", "collectorNumber": "61"}, "text": "Destroy all creatures.",
+       "affected": [{"kind": "card", "objectId": "bear", "label": "Grizzly Bears"}, {"kind": "card", "objectId": "morph", "label": ""}]}
+    ],
+    "gameOver": false
+  }
+}

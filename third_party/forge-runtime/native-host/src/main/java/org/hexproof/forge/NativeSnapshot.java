@@ -392,6 +392,7 @@ final class NativeSnapshot {
             entry.addProperty("ownerId", playerId(game, source.getOwner()));
             entry.add("targets", stackTargets(game, instance, visibleObjects));
             if (!source.isFaceDown() && canSeeIdentity(source, viewer)) {
+                NativeEffectRecipients.project(entry, ability, visibleObjects);
                 entry.add("identity", identity(source));
                 if (ability.isCopied() || (ability.isSpell() && (source.isCopiedSpell() || source.getCopiedPermanent() != null)))
                     entry.addProperty("copy", true);

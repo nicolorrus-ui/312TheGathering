@@ -12,6 +12,7 @@ import { BattlefieldRows, BattlefieldSettings, currentCardTypes, useBattlefieldF
 import { battlefieldChoice, requiresZonePicker, BattlefieldActions, rangeIds, useBattlefieldBox } from "./BattlefieldChoice";
 import { CardFilters, matchingCard, emptyCardFilter, type CardFilter } from "./CardChoiceGrid";
 import { SpellStack, type StackEntry } from "./SpellStack";
+import { EffectArrows } from "./EffectArrows";
 import { useBlockDeclaration } from "./useBlockDeclaration";
 import { isManaChoice, ManaChoiceMenu, ActionMenu, type ManaAnchor } from "./ManaChoiceMenu";
 import { ConfirmationActions, Decision, Options, simpleConfirmation } from "./Decisions";
@@ -482,6 +483,7 @@ export function Board({ game, seat, prompt, locked, rejectedAutomation = false, 
         <SpellStack objects={stack} targets={locked || zonePicker || decision?.kind !== "chooseBoardTargets" ? undefined : decision.targets} targetIds={targetIds} max={decision?.maxSelections ?? 0}
           hoverCard={hoverCard} toggleTarget={toggleTarget} inspect={(id) => { setOpenedZone(undefined); setReviewId(id); }} />
       </div>
+      {online && !game.gameOver && <EffectArrows key={scope} game={game} />}
       <CardMovements key={`${game.roomId}:${game.gameId}:${seat}:${spectating}`} game={game} online={online} pending={pendingCast} locked={locked} prompt={decision} />
       {!spectating && <div className="action-dock">
         {decision && !priority && !payment && !attackPrompt && !blockPrompt && !confirmation && !manaPrompt && !boardChoice && <Decision key={`${decision.gameId}:${decision.promptId}`} prompt={decision}

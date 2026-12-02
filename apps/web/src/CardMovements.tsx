@@ -220,7 +220,10 @@ export class CardMovements extends Component<Props, unknown, Scene | null> {
             ? { from: origin, to: move.to } : move);
           if (!moves.some((move) => move.from === origin)) {
             for (const flight of this.flights) {
-              if (flight.key === origin.objectId) flight.key = stackId;
+              if (flight.key === origin.objectId) {
+                flight.key = stackId;
+                flight.ghost.dataset.motionToId = stackId;
+              }
             }
           }
         } else {
@@ -337,6 +340,7 @@ export class CardMovements extends Component<Props, unknown, Scene | null> {
     ghost.className = "moving-card";
     ghost.dataset.from = start.zone;
     ghost.dataset.to = end.zone;
+    if (end.objectId) ghost.dataset.motionToId = end.objectId;
     const visible = source.identity?.name && destination.identity?.name &&
       path.every((leg) => leg.from.objectId && leg.to.objectId);
     const grant = source.grant ?? destination.grant;

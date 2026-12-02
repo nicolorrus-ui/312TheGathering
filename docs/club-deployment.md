@@ -202,6 +202,11 @@ centered vertically. The newest object is on the right and covers the older obje
 to its left. Hover over an exposed edge to preview an older object. Scroll
 horizontally to reach objects deeper in the stack. When Forge offers an
 on-board target, that edge can also be clicked to select it.
+An arrow leads from each visible spell or ability to the player, card, or
+stack object it targets. A spell with several targets has an arrow for each.
+For effects such as Wrath of God, arrows also show the permanents Forge can
+already identify as affected. The lines follow moving cards and disappear
+when the effect resolves or otherwise leaves the stack.
 An ability travels from its source to its stack thumbnail. For example,
 when a permanent enters, its triggered ability starts at its battlefield
 position and the permanent stays in place.

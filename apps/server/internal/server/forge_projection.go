@@ -485,55 +485,70 @@ func projectStackObject(game forgeRoomGame, view forge.GameView, stackObject for
 			return protocol.RulesStackObject{}, err
 		}
 	}
+	var affected []protocol.RulesStackTarget
+	if stackObject.Identity.Name != "" {
+		affected = projectedStackReferences(stackObject.Affected, view, game.seatForPlayerID, true)
+	}
 	return protocol.RulesStackObject{
 		ID: stackObject.ID, SourceID: stackObject.SourceID, CastID: validatedCastID(stackObject.CastID),
 		ControllerSeat: controllerSeat, OwnerSeat: ownerSeat,
 		Identity: rulesIdentity(stackObject.Identity), Text: stackObject.Text,
-		Copy:    stackObject.Copy && stackObject.Identity.Name != "",
-		Targets: projectedRulesStackTargets(stackObject.Targets, view, game.seatForPlayerID),
+		Copy:     stackObject.Copy && stackObject.Identity.Name != "",
+		Targets:  projectedStackReferences(stackObject.Targets, view, game.seatForPlayerID, false),
+		Affected: affected,
 	}, nil
 }
 
-func projectedRulesStackTargets(targets []forge.StackTargetView, view forge.GameView,
-	seatForID func(string) (int, error)) []protocol.RulesStackTarget {
-	result := make([]protocol.RulesStackTarget, 0, len(targets))
-	seen := make(map[string]bool)
-	for _, target := range targets {
-		key := target.Kind + ":" + target.ID
-		if target.ID == "" || seen[key] {
+// Project only references that exist in the same viewer's snapshot. An explicit
+// target may be in an inspected zone. Untargeted affected objects come from
+// public rules information and are limited to players and battlefield objects.
+func projectedStackReferences(refs []forge.StackTargetView, view forge.GameView,
+	seatForID func(string) (int, error), publicEffects bool) []protocol.RulesStackTarget {
+	if len(refs) == 0 {
+		return nil
+	}
+	joined := make(map[forge.StackTargetView]protocol.RulesStackTarget, len(refs))
+	for _, ref := range refs {
+		if ref.ID != "" {
+			joined[ref] = protocol.RulesStackTarget{}
+		}
+	}
+	for _, player := range view.Players {
+		key := forge.StackTargetView{Kind: "player", ID: player.ID}
+		if _, wanted := joined[key]; wanted {
+			if seat, err := seatForID(player.ID); err == nil {
+				joined[key] = protocol.RulesStackTarget{Kind: key.Kind, Seat: &seat, Label: player.Name}
+			}
+		}
+	}
+	for _, zone := range view.Zones {
+		if publicEffects && zone.Zone != protocol.ZoneBattlefield {
 			continue
 		}
-		entry := protocol.RulesStackTarget{Kind: target.Kind}
-		switch target.Kind {
-		case "player":
-			for _, player := range view.Players {
-				if player.ID == target.ID {
-					if seat, err := seatForID(player.ID); err == nil {
-						entry.Seat, entry.Label = &seat, player.Name
-					}
+		for _, card := range zone.Cards {
+			key := forge.StackTargetView{Kind: "card", ID: card.ID}
+			if _, wanted := joined[key]; wanted {
+				entry := protocol.RulesStackTarget{Kind: key.Kind, ObjectID: card.ID}
+				if card.Visibility == "visible" && card.Identity != nil {
+					entry.Label = card.Identity.Name
 				}
-			}
-		case "card":
-			for _, zone := range view.Zones {
-				for _, card := range zone.Cards {
-					if card.ID == target.ID {
-						entry.ObjectID = card.ID
-						if card.Visibility == "visible" && card.Identity != nil {
-							entry.Label = card.Identity.Name
-						}
-					}
-				}
-			}
-		case "spell":
-			for _, object := range view.Stack {
-				if object.ID == target.ID {
-					entry.ObjectID, entry.Label = object.ID, object.Identity.Name
-				}
+				joined[key] = entry
 			}
 		}
-		if entry.Seat != nil || entry.ObjectID != "" {
+	}
+	if !publicEffects {
+		for _, object := range view.Stack {
+			key := forge.StackTargetView{Kind: "spell", ID: object.ID}
+			if _, wanted := joined[key]; wanted {
+				joined[key] = protocol.RulesStackTarget{Kind: key.Kind, ObjectID: object.ID, Label: object.Identity.Name}
+			}
+		}
+	}
+	result := make([]protocol.RulesStackTarget, 0, len(refs))
+	for _, ref := range refs {
+		if entry, exists := joined[ref]; exists && entry.Kind != "" {
 			result = append(result, entry)
-			seen[key] = true
+			delete(joined, ref)
 		}
 	}
 	return result

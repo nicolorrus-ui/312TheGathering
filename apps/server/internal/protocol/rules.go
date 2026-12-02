@@ -131,6 +131,7 @@ type RulesStackObject struct {
 	Identity       RulesCardIdentity  `json:"identity"`
 	Text           string             `json:"text"`
 	Targets        []RulesStackTarget `json:"targets,omitempty"`
+	Affected       []RulesStackTarget `json:"affected,omitempty"`
 }
 
 // RulesStackTarget is a read-only relationship joined to this viewer's snapshot.

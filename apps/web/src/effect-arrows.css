@@ -1,0 +1,32 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later
+ * SPDX-FileCopyrightText: 2026 Hexproof contributors
+ */
+.effect-arrows {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 3;
+  overflow: hidden;
+  pointer-events: none;
+}
+.effect-arrows[data-inspecting] { position: fixed; z-index: 6; }
+.effect-arrow {
+  color: color-mix(in srgb, var(--teal) 74%, white);
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  filter: drop-shadow(0 1px 1px rgb(12 14 22 / 78%));
+  animation: effect-arrow-in 140ms ease-out;
+}
+.effect-arrow[data-controller-seat="1"] { color: color-mix(in srgb, var(--amber) 76%, white); }
+.effect-arrow-line { stroke-width: 1.7; stroke-opacity: .83; }
+.effect-arrow-tip { stroke-width: 2; }
+.effect-arrows:has(> .effect-arrow:nth-child(9)) .effect-arrow-line { stroke-width: 1.25; stroke-opacity: .56; }
+.effect-arrows:has(> .effect-arrow:nth-child(9)) .effect-arrow-tip { stroke-width: 1.65; }
+
+@keyframes effect-arrow-in { from { opacity: .3; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) {
+  .effect-arrow { animation: none; }
+}

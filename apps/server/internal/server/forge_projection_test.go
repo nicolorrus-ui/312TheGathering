@@ -253,6 +253,43 @@ func TestForgeStackTargetsJoinOnlyViewerObjects(t *testing.T) {
 	}
 }
 
+func TestForgeAffectedObjectsArePublicAndIndependentOfTargets(t *testing.T) {
+	game := forgeRoomGame{gameID: "game", playerToSeat: map[int]int{0: 1, 1: 0}}
+	affected := []forge.StackTargetView{
+		{Kind: "card", ID: "token"}, {Kind: "card", ID: "face-down"}, {Kind: "card", ID: "token"},
+		{Kind: "player", ID: "player-0"}, {Kind: "card", ID: "private"}, {Kind: "spell", ID: "ability"},
+		{Kind: "card", ID: "departed"},
+	}
+	view := forge.GameView{GameID: "game", ActivePlayerID: "player-0", PriorityPlayerID: "player-0",
+		Players: []forge.PlayerView{{ID: "player-0", Name: "Alice"}},
+		Zones: []forge.ZoneView{
+			{Zone: "battlefield", OwnerID: "player-0", Cards: []forge.CardView{
+				{ID: "token", Visibility: "visible", Identity: &forge.CardIdentityView{Name: "Soldier"}},
+				{ID: "face-down", Visibility: "hidden", Identity: &forge.CardIdentityView{Name: "PRIVATE"}},
+			}},
+			{Zone: "hand", OwnerID: "player-0", Cards: []forge.CardView{
+				{ID: "private", Visibility: "visible", Identity: &forge.CardIdentityView{Name: "Secret"}},
+			}},
+		},
+		Stack: []forge.StackObjectView{
+			{ID: "ability", ControllerID: "player-0", Identity: forge.CardIdentityView{Name: "Public effect"}, Affected: affected},
+			{ID: "anonymous", ControllerID: "player-0", Affected: affected},
+		}}
+	snapshot, err := normalizeForgeSnapshotForSeat("ROOM", game, view, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	seat := 1
+	want := []protocol.RulesStackTarget{
+		{Kind: "card", ObjectID: "token", Label: "Soldier"}, {Kind: "card", ObjectID: "face-down"},
+		{Kind: "player", Seat: &seat, Label: "Alice"},
+	}
+	if !reflect.DeepEqual(snapshot.Stack[0].Affected, want) || len(snapshot.Stack[0].Targets) != 0 ||
+		len(snapshot.Stack[1].Affected) != 0 {
+		t.Fatalf("incorrect public effect projection: %+v", snapshot.Stack)
+	}
+}
+
 func TestForgeViewerNoticesStayWithRecipient(t *testing.T) {
 	game := forgeRoomGame{gameID: "game", playerToSeat: map[int]int{0: 1, 1: 0}}
 	view := forge.GameView{GameID: "game", ActivePlayerID: "player-0", PriorityPlayerID: "player-1",
