@@ -28,7 +28,7 @@ func projectedPendingCast(raw *forge.PendingCastView, viewerSeat int, seatForID 
 
 // Movement history includes objects that have already left the current view. The
 // native viewer projection records visibility at movement time. Constrain each
-// endpoint again at the transport boundary, including private hand seat ownership.
+// endpoint again at the transport boundary, including hand and sideboard ownership.
 func projectedCardMoves(moves []forge.CardMoveView, viewerSeat int, seatForID func(string) (int, error)) []protocol.RulesCardMove {
 	if len(moves) > 32 {
 		return nil
@@ -66,7 +66,7 @@ func projectedMoveEnd(raw forge.MoveEndView, viewerSeat int, seatForID func(stri
 	switch raw.Zone {
 	case "library":
 		return end, true
-	case "hand":
+	case "hand", protocol.ZoneSideboard:
 		if seat != viewerSeat {
 			return end, true
 		}

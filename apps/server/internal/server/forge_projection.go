@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -252,6 +253,19 @@ func normalizeForgeSnapshotForSeat(roomID string, game forgeRoomGame, view forge
 		return protocol.RulesGameSnapshot{}, errors.New("Forge snapshot game id does not match room")
 	}
 	seatForID := game.seatForPlayerID
+	// The sideboard is private even for spectators allowed to see both hands.
+	// Filter before resolving any card references (targets, permissions, chosen
+	// cards and commanders). Never modify the shared native publication.
+	foreignSideboard := func(zone forge.ZoneView) bool {
+		if zone.Zone != protocol.ZoneSideboard {
+			return false
+		}
+		owner, err := seatForID(zone.OwnerID)
+		return viewerSeat < 0 || err != nil || owner != viewerSeat
+	}
+	if slices.ContainsFunc(view.Zones, foreignSideboard) {
+		view.Zones = slices.DeleteFunc(slices.Clone(view.Zones), foreignSideboard)
+	}
 	activeSeat, err := seatForID(view.ActivePlayerID)
 	if err != nil {
 		return protocol.RulesGameSnapshot{}, err

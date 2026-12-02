@@ -8,6 +8,7 @@ package server
 import (
 	"context"
 	"net/http/httptest"
+	"os"
 	"testing"
 	"time"
 
@@ -65,16 +66,31 @@ func liveForgeContinueBO3(t *testing.T, ctx context.Context, srv *httptest.Serve
 		observer.until(t, ctx, protocol.TypeRulesSnapshot)
 		observer.until(t, ctx, protocol.TypeGameSnapshot)
 		if gameNumber == 2 {
-			// The committed host deck contains 59 physical cards, and Java must
-			// receive that partition rather than silently restoring the original.
+			// The native game must use the committed 59/1 split after boarding.
 			cards := 0
+			var sideboard *protocol.RulesZoneState
 			for _, zone := range host.snapshot.Zones {
 				if zone.OwnerSeat == 0 && (zone.Zone == "library" || zone.Zone == "hand") {
 					cards += zone.Count
 				}
+				if zone.OwnerSeat == 0 && zone.Zone == "sideboard" {
+					sideboard = &zone
+				}
 			}
 			if cards != 59 {
 				t.Fatalf("Java next game used %d host cards, want the committed 59", cards)
+			}
+			// The immutable base harness predates live sideboard projections.
+			if os.Getenv("HEXPROOF_REAL_FORGE_OVERLAY") != "" && (sideboard == nil || sideboard.Count != 1 || len(sideboard.Cards) != 1 ||
+				sideboard.Cards[0].Identity == nil || sideboard.Cards[0].Identity.Name != "Lightning Bolt") {
+				t.Fatalf("wrong Java next-game partition: main=%d sideboard=%+v", cards, sideboard)
+			}
+			for _, peer := range []*liveForgePeer{guest, observer} {
+				for _, zone := range peer.snapshot.Zones {
+					if zone.Zone == "sideboard" && zone.OwnerSeat != peer.seat {
+						t.Fatalf("seat %d saw seat %d's live sideboard", peer.seat, zone.OwnerSeat)
+					}
+				}
 			}
 			oldPrompt := liveForgeActor(t, players).prompt.PromptID
 			beforeRestart := host.snapshot.GameID

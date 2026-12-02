@@ -21,7 +21,7 @@ FORGE = ROOT / "third_party/forge-runtime"
 NATIVE_TESTS = (
     "NativeAiRegressionTest",
     "NativeAutoPayRegressionTest", "NativeManaUndoRegressionTest", "NativeCastPaymentReviewRegressionTest", "NativePriorityManaUndoRegressionTest",
-    "NativeManaChoiceRegressionTest", "NativeLotusBloomRegressionTest", "NativeSnapshotRegressionTest", "NativeTurnAccessRegressionTest",
+    "NativeManaChoiceRegressionTest", "NativeLotusBloomRegressionTest", "NativeSnapshotRegressionTest", "NativeSideboardRegressionTest", "NativeTurnAccessRegressionTest",
     "NativeChoiceCardRegressionTest", "NativeReplacementOrderRegressionTest", "NativePaymentIdRegressionTest",
     "NativePromptWaitRegressionTest", "NativeCrashDiagnosticsRegressionTest",
     "NativeTargetClickRegressionTest", "NativeAttackDeclarationRegressionTest",

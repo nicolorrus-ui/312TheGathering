@@ -11,7 +11,7 @@ export function requiresZonePicker(prompt: Prompt | undefined, game: Snapshot) {
   // zone scope. Use IDs from the viewer's snapshot, never names or rules text.
   const ids = prompt.kind === "chooseCards" ? new Set(prompt.cards.map(card => card.id))
     : new Set(prompt.targets.filter(target => target.kind === "card").map(target => target.objectId));
-  return game.zones.some(zone => (zone.zone === "graveyard" || zone.zone === "exile") && zone.cards.some(card => ids.has(card.id)));
+  return game.zones.some(zone => ["graveyard", "exile", "sideboard"].includes(zone.zone) && zone.cards.some(card => ids.has(card.id)));
 }
 
 export function battlefieldChoice(prompt: Prompt | undefined, game: Snapshot) {

@@ -273,7 +273,14 @@ final class NativeGuiGame implements InvocationHandler {
             JsonArray options = new JsonArray();
             List<SpellAbility> priorityAbilities = new ArrayList<>();
             boolean unclassifiedAction = false;
-            for (Card c : session.game.getCardsInGame()) {
+            Iterable<Card> candidates = session.game.getCardsInGame();
+            // getCardsInGame deliberately excludes sideboards. Only add the
+            // acting player's own candidates when that player controls the decision.
+            if (!paying && owner().getController().getLobbyPlayer() == owner().getOriginalLobbyPlayer()) {
+                candidates = com.google.common.collect.Iterables.concat(candidates,
+                        owner().getZone(ZoneType.Sideboard).getCardsPlayerCanActivate(owner()));
+            }
+            for (Card c : candidates) {
                 if (!mayExpose(c)) continue;
                 String description = current.getActivateAction(c);
                 if (description == null) continue;

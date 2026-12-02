@@ -11,6 +11,7 @@ import forge.game.card.CardCopyService;
 import forge.game.card.CardPlayOption;
 import forge.game.card.CardState;
 import forge.game.player.Player;
+import forge.game.spellability.AbilityStatic;
 import forge.game.spellability.SpellAbility;
 import forge.game.spellability.SpellAbilityRestriction;
 import forge.game.staticability.StaticAbility;
@@ -45,7 +46,7 @@ final class NativeExternalPermissions {
                     // When only the reverse face matches a grant, Forge checks that face at cast
                     // time. Index by origin so a library permission never probes a graveyard.
                     Iterable<ZoneType> zones = ability.hasParam("AffectedZone") ? ZoneType.listValueOf(ability.getParam("AffectedZone"))
-                            : ability.hasParam("AffectedDefined") ? List.of(ZoneType.Graveyard, ZoneType.Exile, ZoneType.Library, ZoneType.Command)
+                            : ability.hasParam("AffectedDefined") ? List.of(ZoneType.Graveyard, ZoneType.Exile, ZoneType.Library, ZoneType.Command, ZoneType.Sideboard)
                             : List.of();
                     for (ZoneType zone : zones) alternateFaceGrants.computeIfAbsent(zone, k -> new ArrayList<>()).add(ability);
                 }
@@ -75,8 +76,11 @@ final class NativeExternalPermissions {
             Set<String> operations) {
         Card testedFace = null;
         for (SpellAbility route : face.getSpellAbilities()) {
-            if (route.isTrigger() || route.isSuppressed() || route.isAdventure() && card.isOnAdventure()) continue;
-            String operation = route.isLandAbility() ? "playLand" : route.isSpell() ? "cast" : route.isActivatedAbility() ? "activateAbility" : null;
+            if (route.isTrigger() || route.isReplacementAbility() || route.isSuppressed() || route.isAdventure() && card.isOnAdventure()) continue;
+            // Forge exposes special actions (e.g. taking a companion) through the same
+            // priority input as activated abilities; an AbilityStatic doesn't use the stack.
+            boolean ability = route.isActivatedAbility() || route instanceof AbilityStatic;
+            String operation = route.isLandAbility() ? "playLand" : route.isSpell() ? "cast" : ability ? "activateAbility" : null;
             if (operation == null || operations.contains(operation)) continue;
             boolean primary = face == card.getCurrentState();
             if (!primary && !route.isSpell() && !route.isLandAbility()) continue;
@@ -85,7 +89,7 @@ final class NativeExternalPermissions {
                 operations.add(operation);
                 continue;
             }
-            if (route.isActivatedAbility() && !route.isLandAbility()) continue;
+            if (ability && !route.isLandAbility()) continue;
             if (route.isBasicSpell() && (route.isLandAbility() ? inherentLand : inherentCast)) {
                 operations.add(operation);
                 continue;

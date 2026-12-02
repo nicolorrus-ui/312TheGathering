@@ -20,7 +20,7 @@ import java.util.*;
 final class NativeCardMoves {
     private static final int LIMIT = 32;
     private static final Set<ZoneType> ZONES = EnumSet.of(ZoneType.Hand, ZoneType.Library, ZoneType.Battlefield,
-            ZoneType.Graveyard, ZoneType.Exile, ZoneType.Command);
+            ZoneType.Graveyard, ZoneType.Exile, ZoneType.Command, ZoneType.Sideboard);
     private record Location(String zone, int player, String object) { }
     private record End(Location location, Set<Integer> viewers, String castId) {
         End(Location location, Set<Integer> viewers) { this(location, viewers, null); }
@@ -152,6 +152,10 @@ final class NativeCardMoves {
         Set<Integer> viewers = new HashSet<>();
         if (zone.zoneType() != ZoneType.Library) {
             for (int viewer = -1; viewer < game.getRegisteredPlayers().size(); viewer++) {
+                if (zone.zoneType() == ZoneType.Sideboard) {
+                    if (viewer == owner) viewers.add(viewer);
+                    continue;
+                }
                 if (zone.zoneType() == ZoneType.Hand && owner != viewer) continue;
                 if (source) {
                     if (lastVisible.getOrDefault(viewer, Set.of()).contains(location)) viewers.add(viewer);

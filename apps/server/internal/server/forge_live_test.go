@@ -91,8 +91,11 @@ func newLiveForgeWebSocketServer(t *testing.T, maxGames ...int) (*httptest.Serve
 	if err != nil {
 		t.Fatal(err)
 	}
-	runtime := forge.JavaProcessConfig(os.Getenv("HEXPROOF_FORGE_JAVA"),
-		filepath.Join(runtimeRoot, "forge-harness.jar"), filepath.Join(runtimeRoot, "forge-gui"))
+	java, harness, home := os.Getenv("HEXPROOF_FORGE_JAVA"), filepath.Join(runtimeRoot, "forge-harness.jar"), filepath.Join(runtimeRoot, "forge-gui")
+	runtime := forge.JavaProcessConfig(java, harness, home)
+	if overlay := os.Getenv("HEXPROOF_REAL_FORGE_OVERLAY"); overlay != "" {
+		runtime = forge.JavaOverlayProcessConfig(java, harness, home, overlay)
+	}
 	runtime.Dir = t.TempDir()
 	runtime.Args = append([]string{"-Xmx1536m", "-Djava.awt.headless=true", "-Duser.home=" + runtime.Dir}, runtime.Args...)
 	diagnostics, err := os.CreateTemp(t.TempDir(), "synthetic-engine-*.log")
@@ -540,18 +543,24 @@ func liveForgeAnswer(t *testing.T, actor *liveForgePeer, stats map[string]int) p
 			}
 		}
 	case "payManaCost":
+		// Accept Forge's completed payment first. After tapping the last
+		// Mountain the offered operations may also include undoMana.
 		for _, option := range prompt.Options {
-			if !strings.HasPrefix(option.ResponseID, "$") {
+			if option.ResponseID == "$pay" || option.ResponseID == "$auto-pay" {
 				answer.ResponseID = option.ResponseID
 				return answer
 			}
 		}
-		for _, id := range []string{"$pay", "$auto-pay", "$cancel"} {
-			for _, option := range prompt.Options {
-				if option.ResponseID == id {
-					answer.ResponseID = id
-					return answer
-				}
+		for _, option := range prompt.Options {
+			if !strings.HasPrefix(option.ResponseID, "$") && option.Kind != "undoMana" {
+				answer.ResponseID = option.ResponseID
+				return answer
+			}
+		}
+		for _, option := range prompt.Options {
+			if option.ResponseID == "$cancel" {
+				answer.ResponseID = option.ResponseID
+				return answer
 			}
 		}
 		t.Fatalf("native payment has no available action: %+v", prompt)

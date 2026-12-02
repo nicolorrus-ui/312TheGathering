@@ -237,6 +237,7 @@ final class NativeDecisionController extends PlayerControllerHuman implements Re
 
     @Override public boolean autoSelectSingleCard(Card card, List<ZoneType> zones) {
         return !graveyardOrExileChoice && !card.isInZone(ZoneType.Graveyard) && !card.isInZone(ZoneType.Exile)
+                && !card.isInZone(ZoneType.Sideboard) && !zones.contains(ZoneType.Sideboard)
                 && !zones.contains(ZoneType.Graveyard) && !zones.contains(ZoneType.Exile);
     }
 

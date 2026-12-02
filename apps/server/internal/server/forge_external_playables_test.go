@@ -4,7 +4,9 @@
 package server
 
 import (
+	"encoding/json"
 	"reflect"
+	"strings"
 	"testing"
 
 	"hexproof/server/internal/protocol"
@@ -64,5 +66,70 @@ func TestForgeExternalPermissionsAreJoinedToTheCurrentViewerAndZone(t *testing.T
 	fresh, err := normalizeForgeSnapshotForSeat("ROOM", game, view, 2)
 	if err != nil || len(fresh.ExternalPlayables) != 0 {
 		t.Fatalf("objects that left their origin remained playable: %+v, %v", fresh.ExternalPlayables, err)
+	}
+}
+
+func TestForgeSideboardStaysWithOwnerAcrossProjections(t *testing.T) {
+	game := forgeRoomGame{gameID: "g", playerToSeat: map[int]int{0: 2, 1: 0}}
+	// Exercise the transport boundary even if a native host sends both lists
+	// and tries to link the private objects from a public stack entry.
+	view := forge.GameView{GameID: "g", ActivePlayerID: "player-0", PriorityPlayerID: "player-0"}
+	grant := func(id, player string) forge.ExternalPlayableView {
+		return forge.ExternalPlayableView{ID: id + ":17", PlayerID: player, ObjectID: id, Zone: "sideboard", Operations: []string{"cast"}}
+	}
+	for _, entry := range []struct{ player, id, name string }{
+		{"player-0", "card-71", "Pyroblast"}, {"player-1", "card-82", "Hydroblast"},
+	} {
+		view.Zones = append(view.Zones, forge.ZoneView{OwnerID: entry.player, Zone: "sideboard", Count: 1, Cards: []forge.CardView{
+			{ID: entry.id, Visibility: "visible", Identity: &forge.CardIdentityView{Name: entry.name}},
+		}})
+		view.ExternalPlayables = append(view.ExternalPlayables, grant(entry.id, entry.player))
+	}
+	view.ExternalPlayables = append(view.ExternalPlayables, grant("card-82", "player-0"))
+	view.Stack = []forge.StackObjectView{{ID: "stack-1", ControllerID: "player-0", Targets: []forge.StackTargetView{
+		{Kind: "card", ID: "card-71"}, {Kind: "card", ID: "card-82"},
+	}}}
+	view.CardMoves = []forge.CardMoveView{{ID: 3, From: forge.MoveEndView{Zone: "hand", PlayerID: "player-1", ObjectID: "card-82"},
+		To: forge.MoveEndView{Zone: "sideboard", PlayerID: "player-1", ObjectID: "card-82"}}}
+	owners := make(map[int]protocol.RulesGameSnapshot)
+	for _, test := range []struct {
+		seat, moves           int
+		own, other, otherName string
+	}{
+		{0, 1, "card-82", "card-71", "Pyroblast"}, {2, 0, "card-71", "card-82", "Hydroblast"},
+	} {
+		owner, err := normalizeForgeSnapshotForSeat("ROOM", game, view, test.seat)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(owner.Zones) != 1 || owner.Zones[0].OwnerSeat != test.seat || owner.Zones[0].Cards[0].ID != test.own ||
+			len(owner.ExternalPlayables) != 1 || owner.ExternalPlayables[0].ObjectID != test.own {
+			t.Fatalf("seat %d received the wrong zone or permissions: %+v", test.seat, owner)
+		}
+		if len(owner.CardMoves) != test.moves {
+			t.Fatalf("wrong hidden-to-hidden move projection for seat %d: %+v", test.seat, owner.CardMoves)
+		}
+		raw, _ := json.Marshal(owner)
+		if strings.Contains(string(raw), test.other) || strings.Contains(string(raw), test.otherName) {
+			t.Fatalf("another sideboard leaked to seat %d: %s", test.seat, raw)
+		}
+		owners[test.seat] = owner
+	}
+	public, err := normalizeForgeSnapshot("ROOM", game, view)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, showHands := range []bool{false, true} {
+		watch := rulesSpectatorSnapshot(public, owners, showHands)
+		if len(watch.Zones) != 0 || len(watch.ExternalPlayables) != 0 || len(watch.CardMoves) != 0 || len(watch.Stack[0].Targets) != 0 {
+			t.Fatalf("public snapshot included private sideboard data: %+v", watch)
+		}
+	}
+	// A reconnect builds from the current native state. A card leaving the
+	// sideboard must disappear even if an older action grant is still present.
+	view.Zones[0].Cards, view.Zones[0].Count = nil, 0
+	resumed, err := normalizeForgeSnapshotForSeat("ROOM", game, view, 2)
+	if err != nil || len(resumed.Zones) != 1 || resumed.Zones[0].Count != 0 || len(resumed.ExternalPlayables) != 0 {
+		t.Fatalf("stale sideboard on resume: %+v %v", resumed, err)
 	}
 }
